@@ -119,76 +119,86 @@ export class DshRequirementRunner {
     return deduped
   }
 
+  private async normalizeReasoningEffort(
+    provider: string,
+    model: string,
+    effort: EffortLevel | ReasoningEffortId | undefined,
+  ): Promise<ReasoningEffortId | undefined> {
+    if (effort === undefined) return undefined
+    const llm = this.ctx.get('llm')
+    if (llm === undefined) return undefined
+    const info = await llm.resolveModelInfo(provider, model).catch(() => undefined)
+    const reasoning = info?.reasoning
+    if (reasoning === undefined) return undefined
+    const requested = effort as ReasoningEffortId
+    if (reasoning.efforts.some(entry => entry.id === requested)) {
+      return requested
+    }
+    return reasoning.defaultEffort
+  }
+
   private async resolveModelSelection(
     modelSpec: string | undefined,
     effort: EffortLevel | undefined,
   ): Promise<{ provider: string; model: string; reasoningEffort?: ReasoningEffortId } | undefined> {
     const trimmed = modelSpec?.trim() ?? ''
     const defaultSel = this.ctx.get('agentDefaultModel')?.currentSelection()
-    const reasoningEffort = effort as ReasoningEffortId | undefined
+    let provider: string | undefined
+    let model: string | undefined
 
     if (trimmed !== '') {
       const slashIdx = trimmed.indexOf('/')
       if (slashIdx > 0) {
-        const provider = trimmed.slice(0, slashIdx)
-        const model = trimmed.slice(slashIdx + 1)
-        return {
-          provider,
-          model,
-          ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-        }
-      }
-
-      // Bare model id: look up owning provider in ctx.llm
-      const llm = this.ctx.get('llm')
-      if (llm !== undefined) {
-        for (const provider of llm.listProviders()) {
-          const models = await llm.listModels(provider.id).catch(() => [])
-          if (models.some(m => m.id === trimmed)) {
-            return {
-              provider: provider.id,
-              model: trimmed,
-              ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+        provider = trimmed.slice(0, slashIdx)
+        model = trimmed.slice(slashIdx + 1)
+      } else {
+        // Bare model id: look up owning provider in ctx.llm
+        const llm = this.ctx.get('llm')
+        if (llm !== undefined) {
+          for (const entry of llm.listProviders()) {
+            const models = await llm.listModels(entry.id).catch(() => [])
+            if (models.some(m => m.id === trimmed)) {
+              provider = entry.id
+              model = trimmed
+              break
             }
           }
         }
+        if (provider === undefined && defaultSel !== undefined) {
+          provider = defaultSel.provider
+          model = trimmed
+        }
       }
+    }
 
+    if (provider === undefined || model === undefined) {
       if (defaultSel !== undefined) {
-        return {
-          provider: defaultSel.provider,
-          model: trimmed,
-          ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+        provider = defaultSel.provider
+        model = defaultSel.model
+      } else {
+        const available = await this.listAvailableModels()
+        const first = available[0]
+        if (first !== undefined) {
+          const slashIdx = first.indexOf('/')
+          if (slashIdx > 0) {
+            provider = first.slice(0, slashIdx)
+            model = first.slice(slashIdx + 1)
+          }
         }
       }
     }
 
-    if (defaultSel !== undefined) {
-      return {
-        provider: defaultSel.provider,
-        model: defaultSel.model,
-        ...(reasoningEffort !== undefined
-          ? { reasoningEffort }
-          : defaultSel.reasoningEffort === undefined
-            ? {}
-            : { reasoningEffort: defaultSel.reasoningEffort }),
-      }
+    if (provider === undefined || model === undefined) return undefined
+    const reasoningEffort = await this.normalizeReasoningEffort(
+      provider,
+      model,
+      effort ?? defaultSel?.reasoningEffort,
+    )
+    return {
+      provider,
+      model,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     }
-
-    // Fallback to first available model in catalog
-    const available = await this.listAvailableModels()
-    const first = available[0]
-    if (first !== undefined) {
-      const slashIdx = first.indexOf('/')
-      if (slashIdx > 0) {
-        return {
-          provider: first.slice(0, slashIdx),
-          model: first.slice(slashIdx + 1),
-          ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-        }
-      }
-    }
-    return undefined
   }
 
   private async getOrCreateAgent(

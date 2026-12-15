@@ -358,15 +358,73 @@ function AntigravityComposer({
   )
 }
 
+const NAV_STATE_STORAGE_KEY = 'xwork:projects:nav-state'
+
+interface PersistedProjectsNavState {
+  selectedProjectId: string | null
+  selectedReqId: string | null
+  creatingReq: boolean
+}
+
+interface PersistedProjectsViewState extends PersistedProjectsNavState {
+  tools: AiToolDescriptor[]
+  projects: ProjectRecord[]
+  requirementsProjectId: string | null
+  requirements: RequirementRecord[]
+  initialized: boolean
+}
+
+function loadPersistedNavState(): PersistedProjectsNavState {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(NAV_STATE_STORAGE_KEY)
+    if (raw === null || raw === undefined) {
+      return { selectedProjectId: null, selectedReqId: null, creatingReq: false }
+    }
+    const parsed = JSON.parse(raw) as Partial<PersistedProjectsNavState>
+    const selectedProjectId = typeof parsed.selectedProjectId === 'string' && parsed.selectedProjectId !== ''
+      ? parsed.selectedProjectId
+      : null
+    const selectedReqId = selectedProjectId !== null && typeof parsed.selectedReqId === 'string' && parsed.selectedReqId !== ''
+      ? parsed.selectedReqId
+      : null
+    const creatingReq = selectedProjectId !== null && parsed.creatingReq === true
+    return { selectedProjectId, selectedReqId, creatingReq }
+  } catch {
+    return { selectedProjectId: null, selectedReqId: null, creatingReq: false }
+  }
+}
+
+function savePersistedNavState(state: PersistedProjectsNavState): void {
+  try {
+    globalThis.sessionStorage?.setItem(NAV_STATE_STORAGE_KEY, JSON.stringify(state))
+  } catch {
+    // Ignore storage write errors in restricted contexts.
+  }
+}
+
+const persistedViewState: PersistedProjectsViewState = {
+  ...loadPersistedNavState(),
+  tools: [],
+  projects: [],
+  requirementsProjectId: null,
+  requirements: [],
+  initialized: false,
+}
+
 export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSession }: ProjectsPanelProps) {
-  const [tools, setTools] = useState<AiToolDescriptor[]>([])
-  const [projects, setProjects] = useState<ProjectRecord[]>([])
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
-  const [requirements, setRequirements] = useState<RequirementRecord[]>([])
-  const [selectedReqId, setSelectedReqId] = useState<string | null>(null)
-  const [creatingReq, setCreatingReq] = useState(false)
+  const [tools, setTools] = useState<AiToolDescriptor[]>(() => persistedViewState.tools)
+  const [projects, setProjects] = useState<ProjectRecord[]>(() => persistedViewState.projects)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() => persistedViewState.selectedProjectId)
+  const [requirements, setRequirements] = useState<RequirementRecord[]>(() => (
+    persistedViewState.selectedProjectId !== null
+    && persistedViewState.requirementsProjectId === persistedViewState.selectedProjectId
+      ? persistedViewState.requirements
+      : []
+  ))
+  const [selectedReqId, setSelectedReqId] = useState<string | null>(() => persistedViewState.selectedReqId)
+  const [creatingReq, setCreatingReq] = useState<boolean>(() => persistedViewState.creatingReq)
   const [gitReviewOpen, setGitReviewOpen] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState<boolean>(() => !persistedViewState.initialized)
   const [error, setError] = useState<string | null>(null)
 
   // Project create/edit modal state
@@ -407,12 +465,21 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
   const toolMap = useMemo(() => new Map(tools.map(t => [t.id, t])), [tools])
 
   const loadInitial = useCallback(async () => {
-    setLoading(true)
+    if (!persistedViewState.initialized) {
+      setLoading(true)
+    }
     setError(null)
     try {
       const [loadedTools, loadedProjects] = await Promise.all([fetchTools(), fetchProjects()])
+      persistedViewState.initialized = true
       setTools(loadedTools)
       setProjects(loadedProjects)
+      setSelectedProjectId((prev) => {
+        if (prev !== null && !loadedProjects.some(item => item.id === prev)) {
+          return null
+        }
+        return prev
+      })
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -423,6 +490,31 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
   useEffect(() => {
     void loadInitial()
   }, [loadInitial])
+
+  useEffect(() => {
+    persistedViewState.selectedProjectId = selectedProjectId
+    persistedViewState.selectedReqId = selectedReqId
+    persistedViewState.creatingReq = creatingReq
+    savePersistedNavState({ selectedProjectId, selectedReqId, creatingReq })
+  }, [selectedProjectId, selectedReqId, creatingReq])
+
+  useEffect(() => {
+    persistedViewState.tools = tools
+  }, [tools])
+
+  useEffect(() => {
+    persistedViewState.projects = projects
+  }, [projects])
+
+  useEffect(() => {
+    if (selectedProjectId !== null) {
+      persistedViewState.requirementsProjectId = selectedProjectId
+      persistedViewState.requirements = requirements
+    } else {
+      persistedViewState.requirementsProjectId = null
+      persistedViewState.requirements = []
+    }
+  }, [selectedProjectId, requirements])
 
   const refreshTools = useCallback(async () => {
     try {
@@ -487,17 +579,6 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
     await uploadImagesToTarget(imageFiles, target)
   }
 
-  const loadRequirements = useCallback(async (projectId: string) => {
-    setError(null)
-    try {
-      const list = await fetchRequirements(projectId)
-      setRequirements(list)
-      setSelectedReqId(prev => (prev !== null && list.some(item => item.id === prev) ? prev : list[0]?.id ?? null))
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err))
-    }
-  }, [])
-
   useEffect(() => {
     if (selectedProjectId === null) {
       setRequirements([])
@@ -505,9 +586,23 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
       setCreatingReq(false)
       return
     }
+    let cancelled = false
     void refreshTools()
-    void loadRequirements(selectedProjectId)
-  }, [selectedProjectId, loadRequirements, refreshTools])
+    setError(null)
+    void fetchRequirements(selectedProjectId)
+      .then((list) => {
+        if (cancelled) return
+        setRequirements(list)
+        setSelectedReqId(prev => (prev !== null && list.some(item => item.id === prev) ? prev : list[0]?.id ?? null))
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        setError(err instanceof Error ? err.message : String(err))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedProjectId, refreshTools])
 
   // Poll live requirement state/output reliably over HTTP (works on both Electron dsh-app:// and Web)
   useEffect(() => {
@@ -827,6 +922,14 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
   const onGitRequirementUpdated = useCallback((updated: RequirementRecord) => {
     setRequirements(prev => prev.map(item => (item.id === updated.id ? updated : item)))
   }, [])
+  const handleSelectProject = useCallback((projectId: string) => {
+    if (persistedViewState.requirementsProjectId !== projectId) {
+      setRequirements([])
+      setSelectedReqId(null)
+      setCreatingReq(false)
+    }
+    setSelectedProjectId(projectId)
+  }, [])
 
   return (
     <div className={css.page}>
@@ -866,8 +969,8 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
                       className={css.card}
                       role="button"
                       tabIndex={0}
-                      onClick={() => { setSelectedProjectId(project.id) }}
-                      onKeyDown={(e) => { if (e.key === 'Enter') setSelectedProjectId(project.id) }}
+                      onClick={() => { handleSelectProject(project.id) }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleSelectProject(project.id) }}
                     >
                       <div className={css.cardTop}>
                         <h2 className={css.cardTitle}>{project.name}</h2>

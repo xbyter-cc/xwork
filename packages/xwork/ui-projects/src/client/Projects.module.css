@@ -379,6 +379,11 @@
   transform: translateY(0);
 }
 
+.iconTooltipWrapLeft::after {
+  left: 0;
+  right: auto;
+}
+
 .iconActionBtn {
   width: 32px;
   height: 32px;

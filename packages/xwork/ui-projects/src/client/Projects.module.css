@@ -240,6 +240,10 @@
   grid-template-columns: 270px minmax(0, 1fr);
 }
 
+.workspace[data-req-list-collapsed='true'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .reqListPane {
   display: flex;
   flex-direction: column;
@@ -252,8 +256,29 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.14));
+}
+
+.reqListToggleBtn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.reqListToggleBtn:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.1));
+  color: var(--dsw-alias-label-primary, #111827);
 }
 
 .reqList {

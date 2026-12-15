@@ -74,6 +74,30 @@ function formatMonthDay(iso: string): string {
   return `${month}-${day}`
 }
 
+function ReqListToggleButton({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const label = collapsed ? '展开需求列表' : '收起需求列表'
+  return (
+    <span
+      className={`${css.iconTooltipWrap} ${collapsed ? css.iconTooltipWrapLeft : ''}`}
+      data-tooltip={label}
+    >
+      <button
+        type="button"
+        className={css.reqListToggleBtn}
+        aria-label={label}
+        aria-expanded={!collapsed}
+        onClick={onToggle}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {collapsed
+            ? <path d="m9 18 6-6-6-6" />
+            : <path d="m15 18-6-6 6-6" />}
+        </svg>
+      </button>
+    </span>
+  )
+}
+
 function ThinkingStepsBox({
   steps,
   running,
@@ -443,6 +467,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
   ))
   const [selectedReqId, setSelectedReqId] = useState<string | null>(() => persistedViewState.selectedReqId)
   const [creatingReq, setCreatingReq] = useState<boolean>(() => persistedViewState.creatingReq)
+  const [reqListCollapsed, setReqListCollapsed] = useState(false)
   const [gitReviewOpen, setGitReviewOpen] = useState(false)
   const [loading, setLoading] = useState<boolean>(() => !persistedViewState.initialized)
   const [error, setError] = useState<string | null>(null)
@@ -1135,43 +1160,51 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
 
           {error !== null && <div className={css.errorBanner}>{error}</div>}
 
-          <div className={css.workspace}>
-            <aside className={css.reqListPane}>
-              <div className={css.reqListHeader}>
-                <strong style={{ fontSize: 13 }}>需求列表 ({requirements.length})</strong>
-              </div>
-              <div className={css.reqList}>
-                {requirements.length === 0 ? (
-                  <div className={css.emptyState} style={{ padding: '24px 12px', fontSize: 12 }}>
-                    点击右上角「新建需求」开始工作
-                  </div>
-                ) : requirements.map(req => (
-                  <button
-                    key={req.id}
-                    type="button"
-                    className={css.reqItem}
-                    data-selected={!creatingReq && selectedReqId === req.id}
-                    onClick={() => { setCreatingReq(false); setSelectedReqId(req.id) }}
-                  >
-                    <div className={css.reqItemTitle}>{req.title}</div>
-                    <div className={css.cardMeta}>
-                      <span className={css.badge}>
-                        <span className={`${css.statusDot} ${statusDotClass(req.status)}`} />
-                        {statusLabel(req.status)}
-                      </span>
-                      <span className={css.badge}>{toolMap.get(req.tool)?.label ?? req.tool}</span>
-                      <span className={css.reqItemDate}>{formatMonthDay(req.createdAt)}</span>
+          <div className={css.workspace} data-req-list-collapsed={reqListCollapsed}>
+            {!reqListCollapsed && (
+              <aside className={css.reqListPane}>
+                <div className={css.reqListHeader}>
+                  <strong style={{ fontSize: 13 }}>需求列表 ({requirements.length})</strong>
+                  <ReqListToggleButton collapsed={false} onToggle={() => { setReqListCollapsed(true) }} />
+                </div>
+                <div className={css.reqList}>
+                  {requirements.length === 0 ? (
+                    <div className={css.emptyState} style={{ padding: '24px 12px', fontSize: 12 }}>
+                      点击右上角「新建需求」开始工作
                     </div>
-                  </button>
-                ))}
-              </div>
-            </aside>
+                  ) : requirements.map(req => (
+                    <button
+                      key={req.id}
+                      type="button"
+                      className={css.reqItem}
+                      data-selected={!creatingReq && selectedReqId === req.id}
+                      onClick={() => { setCreatingReq(false); setSelectedReqId(req.id) }}
+                    >
+                      <div className={css.reqItemTitle}>{req.title}</div>
+                      <div className={css.cardMeta}>
+                        <span className={css.badge}>
+                          <span className={`${css.statusDot} ${statusDotClass(req.status)}`} />
+                          {statusLabel(req.status)}
+                        </span>
+                        <span className={css.badge}>{toolMap.get(req.tool)?.label ?? req.tool}</span>
+                        <span className={css.reqItemDate}>{formatMonthDay(req.createdAt)}</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </aside>
+            )}
 
             <section className={css.reqDetailPane}>
               {creatingReq || selectedRequirement === null ? (
                 <div className={css.reqDetailScroll}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <h2 style={{ margin: 0, fontSize: 16 }}>新建需求</h2>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {reqListCollapsed && (
+                        <ReqListToggleButton collapsed onToggle={() => { setReqListCollapsed(false) }} />
+                      )}
+                      <h2 style={{ margin: 0, fontSize: 16 }}>新建需求</h2>
+                    </div>
                     {requirements.length > 0 && (
                       <button type="button" className={css.secondaryBtn} onClick={() => { setCreatingReq(false) }}>
                         取消
@@ -1223,6 +1256,9 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
               ) : (
                 <>
                   <div className={css.reqDetailHeader}>
+                    {reqListCollapsed && (
+                      <ReqListToggleButton collapsed onToggle={() => { setReqListCollapsed(false) }} />
+                    )}
                     <div className={css.reqDetailHeaderMain}>
                       <h2 className={css.reqDetailTitle} title={selectedRequirement.title}>{selectedRequirement.title}</h2>
                       <div className={css.cardMeta} style={{ marginTop: 6 }}>

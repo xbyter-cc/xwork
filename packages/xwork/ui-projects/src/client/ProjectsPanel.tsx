@@ -1109,73 +1109,125 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
                 </div>
               ) : (
                 <>
-                  <div className={css.reqDetailScroll}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                      <div>
-                        <h2 style={{ margin: 0, fontSize: 16 }}>{selectedRequirement.title}</h2>
-                        <div className={css.cardMeta} style={{ marginTop: 6 }}>
-                          <span className={css.badge}>
-                            <span className={`${css.statusDot} ${statusDotClass(selectedRequirement.status)}`} />
-                            {statusLabel(selectedRequirement.status)}
-                          </span>
-                          <span className={css.badge}>{toolMap.get(selectedRequirement.tool)?.label ?? selectedRequirement.tool}</span>
-                          {selectedRequirement.model !== undefined && <span className={css.badge}>{selectedRequirement.model}</span>}
-                          {selectedRequirement.effort !== undefined && <span className={css.badge}>级别: {selectedRequirement.effort}</span>}
-                          {selectedRequirement.git !== undefined && selectedRequirement.git.mode !== 'none' && (
-                            <span
-                              className={`${css.badge} ${selectedRequirement.git.status === 'merged' ? css.gitMergedBadge : ''}`}
-                              title={selectedRequirement.git.effectiveCwd}
-                            >
-                              {selectedRequirement.git.status === 'merged'
-                                ? '✓ 已合并'
-                                : selectedRequirement.git.status === 'partial'
-                                  ? '⎇ 部分已合并'
-                                  : selectedRequirement.git.mode === 'multi-worktree'
-                                    ? `⎇ 多仓库隔离 (${selectedRequirement.git.repos.length})`
-                                    : `⎇ ${selectedRequirement.git.repos[0]?.branchName ?? '独立分支'}`}
-                            </span>
-                          )}
-                          {selectedRequirement.git?.mode === 'none' && (
-                            <span className={css.badge} title={selectedRequirement.git.reason ?? '非 Git 仓库'}>
-                              非 Git 目录
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', gap: 8 }}>
+                  <div className={css.reqDetailHeader}>
+                    <div className={css.reqDetailHeaderMain}>
+                      <h2 className={css.reqDetailTitle} title={selectedRequirement.title}>{selectedRequirement.title}</h2>
+                      <div className={css.cardMeta} style={{ marginTop: 6 }}>
+                        <span className={css.badge}>
+                          <span className={`${css.statusDot} ${statusDotClass(selectedRequirement.status)}`} />
+                          {statusLabel(selectedRequirement.status)}
+                        </span>
+                        <span className={css.badge}>{toolMap.get(selectedRequirement.tool)?.label ?? selectedRequirement.tool}</span>
+                        {selectedRequirement.model !== undefined && <span className={css.badge}>{selectedRequirement.model}</span>}
+                        {selectedRequirement.effort !== undefined && <span className={css.badge}>级别: {selectedRequirement.effort}</span>}
                         {selectedRequirement.git !== undefined && selectedRequirement.git.mode !== 'none' && (
-                          <button
-                            type="button"
-                            className={selectedRequirement.git.status === 'merged' ? css.secondaryBtn : css.primaryBtn}
-                            disabled={selectedRequirement.status === 'running'}
-                            onClick={() => { setGitReviewOpen(true) }}
+                          <span
+                            className={`${css.badge} ${selectedRequirement.git.status === 'merged' ? css.gitMergedBadge : ''}`}
+                            title={selectedRequirement.git.effectiveCwd}
                           >
-                            {selectedRequirement.git.status === 'merged' ? '查看合并记录' : '查看 Git 变更 / 合并'}
-                          </button>
+                            {selectedRequirement.git.status === 'merged'
+                              ? '✓ 已合并'
+                              : selectedRequirement.git.status === 'partial'
+                                ? '⎇ 部分已合并'
+                                : selectedRequirement.git.mode === 'multi-worktree'
+                                  ? `⎇ 多仓库隔离 (${selectedRequirement.git.repos.length})`
+                                  : `⎇ ${selectedRequirement.git.repos[0]?.branchName ?? '独立分支'}`}
+                          </span>
                         )}
-                        {selectedRequirement.tool === 'dsh-agent' && selectedRequirement.dshSessionId !== undefined && (
-                          <button
-                            type="button"
-                            className={css.primaryBtn}
-                            onClick={() => { openDshSession(selectedRequirement.dshSessionId ?? '') }}
-                          >
-                            在对话视图中打开
-                          </button>
+                        {selectedRequirement.git?.mode === 'none' && (
+                          <span className={css.badge} title={selectedRequirement.git.reason ?? '非 Git 仓库'}>
+                            非 Git 目录
+                          </span>
                         )}
-                        {selectedRequirement.status === 'running' && selectedRequirement.tool !== 'dsh-agent' && (
-                          <button type="button" className={css.dangerBtn} onClick={() => { void handleAbort() }}>
-                            停止执行
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className={css.secondaryBtn}
-                          onClick={() => { void handleDeleteRequirement(selectedRequirement) }}
-                        >
-                          删除需求
-                        </button>
                       </div>
                     </div>
+                    <div className={css.reqDetailActions}>
+                      {selectedRequirement.git !== undefined && selectedRequirement.git.mode !== 'none' && (() => {
+                        const isMerged = selectedRequirement.git.status === 'merged'
+                        const isRunning = selectedRequirement.status === 'running'
+                        const gitTooltip = isMerged
+                          ? '查看合并记录'
+                          : isRunning
+                            ? '查看 Git 变更 / 合并（执行中暂不可用）'
+                            : '查看 Git 变更 / 合并'
+                        return (
+                          <span className={css.iconTooltipWrap} data-tooltip={gitTooltip}>
+                            <button
+                              type="button"
+                              className={isMerged ? css.iconActionBtn : `${css.iconActionBtn} ${css.iconActionBtnPrimary}`}
+                              disabled={isRunning}
+                              aria-label={gitTooltip}
+                              onClick={() => { setGitReviewOpen(true) }}
+                            >
+                              {isMerged ? (
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <circle cx="18" cy="18" r="3" />
+                                  <circle cx="6" cy="6" r="3" />
+                                  <path d="M6 21V9a9 9 0 0 0 9 9" />
+                                </svg>
+                              ) : (
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <circle cx="18" cy="18" r="3" />
+                                  <circle cx="6" cy="6" r="3" />
+                                  <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+                                  <line x1="6" y1="9" x2="6" y2="21" />
+                                </svg>
+                              )}
+                            </button>
+                          </span>
+                        )
+                      })()}
+                      {selectedRequirement.tool === 'dsh-agent' && selectedRequirement.dshSessionId !== undefined && (
+                        <span className={css.iconTooltipWrap} data-tooltip="在对话视图中打开">
+                          <button
+                            type="button"
+                            className={`${css.iconActionBtn} ${css.iconActionBtnPrimary}`}
+                            aria-label="在对话视图中打开"
+                            onClick={() => { openDshSession(selectedRequirement.dshSessionId ?? '') }}
+                          >
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M15 3h6v6" />
+                              <path d="M10 14 21 3" />
+                              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                            </svg>
+                          </button>
+                        </span>
+                      )}
+                      {selectedRequirement.status === 'running' && selectedRequirement.tool !== 'dsh-agent' && (
+                        <span className={css.iconTooltipWrap} data-tooltip="停止执行">
+                          <button
+                            type="button"
+                            className={`${css.iconActionBtn} ${css.iconActionBtnDanger}`}
+                            aria-label="停止执行"
+                            onClick={() => { void handleAbort() }}
+                          >
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <circle cx="12" cy="12" r="9" />
+                              <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" />
+                            </svg>
+                          </button>
+                        </span>
+                      )}
+                      <span className={css.iconTooltipWrap} data-tooltip="删除需求">
+                        <button
+                          type="button"
+                          className={`${css.iconActionBtn} ${css.iconActionBtnDelete}`}
+                          aria-label="删除需求"
+                          onClick={() => { void handleDeleteRequirement(selectedRequirement) }}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M3 6h18" />
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            <line x1="10" y1="11" x2="10" y2="17" />
+                            <line x1="14" y1="11" x2="14" y2="17" />
+                          </svg>
+                        </button>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className={css.reqDetailScroll}>
 
                     {selectedRequirement.tool === 'dsh-agent' ? (
                       <div className={css.turnCard}>

@@ -303,6 +303,127 @@
   overflow: hidden;
 }
 
+.reqDetailHeader {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.16));
+  background: var(--dsw-alias-bg-base, #ffffff);
+}
+
+.reqDetailHeaderMain {
+  min-width: 0;
+  flex: 1;
+}
+
+.reqDetailTitle {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reqDetailActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.iconTooltipWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.iconTooltipWrap::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--dsw-alias-button-primary-fill, #111827);
+  color: var(--dsw-alias-label-primary-foreground, #ffffff);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 120ms ease, transform 120ms ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  z-index: 20;
+}
+
+.iconTooltipWrap:hover::after,
+.iconTooltipWrap:focus-within::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.iconActionBtn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.28));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.iconActionBtn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.1));
+  color: var(--dsw-alias-label-primary, #111827);
+}
+
+.iconActionBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.iconActionBtnPrimary {
+  border: none;
+  background: var(--dsw-alias-button-primary-fill, #0f1115);
+  color: var(--dsw-alias-label-primary-foreground, #ffffff);
+}
+
+.iconActionBtnPrimary:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover, #43454a);
+  color: var(--dsw-alias-label-primary-foreground, #ffffff);
+}
+
+.iconActionBtnDanger {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #ef4444) 40%, transparent);
+  background: var(--dsw-alias-interactive-bg-hover-danger, rgba(239, 68, 68, 0.08));
+  color: var(--dsw-alias-state-error-primary, #ef4444);
+}
+
+.iconActionBtnDanger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #ef4444) 16%, transparent);
+  color: var(--dsw-alias-state-error-primary, #ef4444);
+}
+
+.iconActionBtnDelete:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #ef4444) 40%, transparent);
+  background: var(--dsw-alias-interactive-bg-hover-danger, rgba(239, 68, 68, 0.08));
+  color: var(--dsw-alias-state-error-primary, #ef4444);
+}
+
 .reqDetailScroll {
   flex: 1;
   min-height: 0;

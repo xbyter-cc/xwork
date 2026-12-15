@@ -225,8 +225,8 @@ export class OarRequirementRunner {
     return { ...requirement, turns }
   }
 
-  /** Probe local installations for all supported AI tools (models are managed manually). */
-  async probeTools(): Promise<AiToolDescriptor[]> {
+  /** Probe local installations for all supported AI tools (DSH models come live from `ctx.llm`). */
+  async probeTools(dshCatalogModels?: readonly string[]): Promise<AiToolDescriptor[]> {
     const checkedAt = new Date().toISOString()
     const [customModelMap, customEffortMap] = await Promise.all([
       this.store.getToolModels(),
@@ -347,14 +347,19 @@ export class OarRequirementRunner {
         }
       }
     }))
-    const dshResolved = resolveModels('dsh-agent', DSH_AGENT_DESCRIPTOR.defaultModels)
+    const liveDshDefaults = dshCatalogModels !== undefined && dshCatalogModels.length > 0
+      ? dshCatalogModels
+      : DSH_AGENT_DESCRIPTOR.defaultModels
+    const dshResolved = resolveModels('dsh-agent', liveDshDefaults)
     const dshResolvedEffort = resolveEffort('dsh-agent', DSH_AGENT_DESCRIPTOR.efforts, DSH_AGENT_DESCRIPTOR.defaultEffort)
     return [
       ...probed,
       {
         ...DSH_AGENT_DESCRIPTOR,
         checkedAt,
-        modelsSource: dshResolved.source,
+        modelsSource: dshResolved.source === 'custom'
+          ? 'custom'
+          : (dshCatalogModels !== undefined && dshCatalogModels.length > 0 ? 'auto' : 'default'),
         ...(dshResolved.customModels === undefined ? {} : { customModels: dshResolved.customModels }),
         defaultModels: dshResolved.models,
         defaultEffort: dshResolvedEffort.defaultEffort,
@@ -374,6 +379,10 @@ export class OarRequirementRunner {
       bucket.delete(listener)
       if (bucket.size === 0) this.listeners.delete(requirementId)
     }
+  }
+
+  emitEvent(event: RequirementStreamEvent): void {
+    this.emit(event)
   }
 
   private emit(event: RequirementStreamEvent): void {

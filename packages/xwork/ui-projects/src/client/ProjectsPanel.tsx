@@ -16,7 +16,6 @@ import {
   subscribeRequirementStream,
   updatePendingMessage,
   updateProject,
-  updateRequirementMeta,
   uploadImageAttachment,
   type AiToolDescriptor,
   type AiToolId,
@@ -380,8 +379,8 @@ interface PersistedProjectsViewState extends PersistedProjectsNavState {
 
 function loadPersistedNavState(): PersistedProjectsNavState {
   try {
-    const raw = globalThis.sessionStorage?.getItem(NAV_STATE_STORAGE_KEY)
-    if (raw === null || raw === undefined) {
+    const raw = globalThis.sessionStorage.getItem(NAV_STATE_STORAGE_KEY)
+    if (raw === null) {
       return { selectedProjectId: null, selectedReqId: null, creatingReq: false }
     }
     const parsed = JSON.parse(raw) as Partial<PersistedProjectsNavState>
@@ -400,7 +399,7 @@ function loadPersistedNavState(): PersistedProjectsNavState {
 
 function savePersistedNavState(state: PersistedProjectsNavState): void {
   try {
-    globalThis.sessionStorage?.setItem(NAV_STATE_STORAGE_KEY, JSON.stringify(state))
+    globalThis.sessionStorage.setItem(NAV_STATE_STORAGE_KEY, JSON.stringify(state))
   } catch {
     // Ignore storage write errors in restricted contexts.
   }
@@ -415,7 +414,7 @@ const persistedViewState: PersistedProjectsViewState = {
   initialized: false,
 }
 
-export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSession }: ProjectsPanelProps) {
+export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelProps) {
   const [tools, setTools] = useState<AiToolDescriptor[]>(() => persistedViewState.tools)
   const [projects, setProjects] = useState<ProjectRecord[]>(() => persistedViewState.projects)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() => persistedViewState.selectedProjectId)
@@ -620,7 +619,7 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
   // Poll live requirement state/output reliably over HTTP (works on both Electron dsh-app:// and Web)
   useEffect(() => {
     if (selectedReqId === null) return
-    if (selectedRequirement === null || selectedRequirement.tool === 'dsh-agent') return
+    if (selectedRequirement === null) return
 
     let disposed = false
     const syncOnce = async (): Promise<void> => {
@@ -793,33 +792,17 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
       const title = reqTitle.trim() !== ''
         ? reqTitle.trim()
         : (reqPrompt.trim() !== '' ? reqPrompt.trim().slice(0, 48) : '图片需求')
-      if (reqTool === 'dsh-agent') {
-        const created = await createRequirement(selectedProject.id, {
-          title,
-          tool: 'dsh-agent',
-          ...(reqModel.trim() === '' ? {} : { model: reqModel.trim() }),
-          effort: reqEffort,
-        })
-        const sessionId = await launchDshAgentSession(created.git?.effectiveCwd ?? selectedProject.workspaceDir, composedPrompt)
-        const updated = await updateRequirementMeta(created.id, { dshSessionId: sessionId, status: 'running' })
-        setRequirements(prev => [updated, ...prev])
-        setSelectedReqId(updated.id)
-        setCreatingReq(false)
-        setReqAttachments([])
-        openDshSession(sessionId)
-      } else {
-        const created = await createRequirement(selectedProject.id, {
-          title,
-          tool: reqTool,
-          ...(reqModel.trim() === '' ? {} : { model: reqModel.trim() }),
-          effort: reqEffort,
-          initialPrompt: composedPrompt,
-        })
-        setRequirements(prev => [created, ...prev])
-        setSelectedReqId(created.id)
-        setCreatingReq(false)
-        setReqAttachments([])
-      }
+      const created = await createRequirement(selectedProject.id, {
+        title,
+        tool: reqTool,
+        ...(reqModel.trim() === '' ? {} : { model: reqModel.trim() }),
+        effort: reqEffort,
+        initialPrompt: composedPrompt,
+      })
+      setRequirements(prev => [created, ...prev])
+      setSelectedReqId(created.id)
+      setCreatingReq(false)
+      setReqAttachments([])
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -1271,7 +1254,7 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
                           </button>
                         </span>
                       )}
-                      {selectedRequirement.status === 'running' && selectedRequirement.tool !== 'dsh-agent' && (
+                      {selectedRequirement.status === 'running' && (
                         <span className={css.iconTooltipWrap} data-tooltip="停止执行">
                           <button
                             type="button"
@@ -1307,25 +1290,7 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
 
                   <div ref={reqDetailScrollRef} className={css.reqDetailScroll}>
 
-                    {selectedRequirement.tool === 'dsh-agent' ? (
-                      <div className={css.turnCard}>
-                        <div>
-                          该需求由 <strong>DSH 内置 Agent</strong> 在目录{' '}
-                          <code>{selectedRequirement.git?.effectiveCwd ?? selectedProject.workspaceDir}</code> 中执行。
-                        </div>
-                        {selectedRequirement.dshSessionId !== undefined && (
-                          <div>
-                            <button
-                              type="button"
-                              className={css.primaryBtn}
-                              onClick={() => { openDshSession(selectedRequirement.dshSessionId ?? '') }}
-                            >
-                              前往原版对话界面查看与交互
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ) : selectedRequirement.turns.length === 0 && (selectedRequirement.pendingMessages?.length ?? 0) === 0 ? (
+                    {selectedRequirement.turns.length === 0 && (selectedRequirement.pendingMessages?.length ?? 0) === 0 ? (
                       <div className={css.emptyState}>在下方输入内容，发送后可修改或删除，全部完成后点击「开始执行」</div>
                     ) : (
                       <div className={css.chatThread}>
@@ -1453,57 +1418,55 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
                     )}
                   </div>
 
-                  {selectedRequirement.tool !== 'dsh-agent' && (
-                    selectedRequirement.git?.status === 'merged' ? (
-                      <div className={css.gitMergedNoticeBar}>
-                        该需求的代码变更已合并至主分支，独立 Worktree 与临时分支已自动清理。如需继续开发，请点击右上角「+ 新建需求」。
-                      </div>
-                    ) : (
-                      <div style={{ padding: '10px 20px 14px', borderTop: '1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.16))' }}>
-                        {(selectedRequirement.pendingMessages?.length ?? 0) > 0 && (
-                          <div className={css.pendingExecuteBar}>
-                            <span className={css.pendingExecuteHint}>
-                              已发送 {selectedRequirement.pendingMessages?.length ?? 0} 条待执行内容，可继续发送、修改或删除
-                            </span>
-                            <button
-                              type="button"
-                              className={css.pendingExecuteBtn}
-                              disabled={
-                                selectedRequirement.status === 'running'
+                  {selectedRequirement.git?.status === 'merged' ? (
+                    <div className={css.gitMergedNoticeBar}>
+                      该需求的代码变更已合并至主分支，独立 Worktree 与临时分支已自动清理。如需继续开发，请点击右上角「+ 新建需求」。
+                    </div>
+                  ) : (
+                    <div style={{ padding: '10px 20px 14px', borderTop: '1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.16))' }}>
+                      {(selectedRequirement.pendingMessages?.length ?? 0) > 0 && (
+                        <div className={css.pendingExecuteBar}>
+                          <span className={css.pendingExecuteHint}>
+                            已发送 {selectedRequirement.pendingMessages?.length ?? 0} 条待执行内容，可继续发送、修改或删除
+                          </span>
+                          <button
+                            type="button"
+                            className={css.pendingExecuteBtn}
+                            disabled={
+                              selectedRequirement.status === 'running'
                                 || submitting
                                 || editingMessageId !== null
                                 || mutatingMessageId !== null
-                              }
-                              onClick={() => { void handleExecutePending() }}
-                            >
-                              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <polygon points="6 4 20 12 6 20 6 4" />
-                              </svg>
-                              开始执行
-                            </button>
-                          </div>
-                        )}
-                        <AntigravityComposer
-                          value={followUpPrompt}
-                          onChange={setFollowUpPrompt}
-                          placeholder="输入内容...（支持 ⌘V 粘贴截图，⌘+Enter 发送；发送后不会立即执行）"
-                          disabled={selectedRequirement.status === 'running' || submitting}
-                          running={selectedRequirement.status === 'running'}
-                          uploading={uploadingImage}
-                          attachments={followUpAttachments}
-                          onPaste={onFollowUpPaste}
-                          onPickFiles={onFollowUpPickFiles}
-                          onRemoveAttachment={onFollowUpRemoveAttachment}
-                          tools={tools}
-                          tool={selectedRequirement.tool}
-                          model={selectedRequirement.model ?? firstModelForTool(selectedRequirement.tool)}
-                          modelOptions={toolMap.get(selectedRequirement.tool)?.defaultModels ?? []}
-                          effort={selectedRequirement.effort ?? 'medium'}
-                          onSubmit={onFollowUpSubmit}
-                          onAbort={onFollowUpAbort}
-                        />
-                      </div>
-                    )
+                            }
+                            onClick={() => { void handleExecutePending() }}
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <polygon points="6 4 20 12 6 20 6 4" />
+                            </svg>
+                            开始执行
+                          </button>
+                        </div>
+                      )}
+                      <AntigravityComposer
+                        value={followUpPrompt}
+                        onChange={setFollowUpPrompt}
+                        placeholder="输入内容...（支持 ⌘V 粘贴截图，⌘+Enter 发送；发送后不会立即执行）"
+                        disabled={selectedRequirement.status === 'running' || submitting}
+                        running={selectedRequirement.status === 'running'}
+                        uploading={uploadingImage}
+                        attachments={followUpAttachments}
+                        onPaste={onFollowUpPaste}
+                        onPickFiles={onFollowUpPickFiles}
+                        onRemoveAttachment={onFollowUpRemoveAttachment}
+                        tools={tools}
+                        tool={selectedRequirement.tool}
+                        model={selectedRequirement.model ?? firstModelForTool(selectedRequirement.tool)}
+                        modelOptions={toolMap.get(selectedRequirement.tool)?.defaultModels ?? []}
+                        effort={selectedRequirement.effort ?? 'medium'}
+                        onSubmit={onFollowUpSubmit}
+                        onAbort={onFollowUpAbort}
+                      />
+                    </div>
                   )}
                 </>
               )}

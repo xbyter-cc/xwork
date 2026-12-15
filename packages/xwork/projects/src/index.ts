@@ -9,15 +9,18 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import { DshRequirementRunner } from './dsh-runner.ts'
 import { XworkGitManager } from './git-manager.ts'
 import { OarRequirementRunner, supportedEffortsForTool } from './oar-runner.ts'
 import { XworkStore } from './store.ts'
 import type {
   CreateProjectInput,
   CreateRequirementInput,
+  RequirementRecord,
   UpdateProjectInput,
 } from './types.ts'
 
+export { DshRequirementRunner } from './dsh-runner.ts'
 export { XworkGitManager } from './git-manager.ts'
 export { OarRequirementRunner, defaultLaunchArgsForTool } from './oar-runner.ts'
 export { XworkStore } from './store.ts'
@@ -55,7 +58,16 @@ async function readJsonBody<T>(req: IncomingMessage, maxBytes = MAX_BODY_BYTES):
 export function apply(ctx: Context): void {
   const store = new XworkStore()
   const runner = new OarRequirementRunner(store)
+  const dshRunner = new DshRequirementRunner(ctx, store, (event) => { runner.emitEvent(event) })
   const gitManager = new XworkGitManager(store)
+
+  const enrichRequirement = (reqItem: RequirementRecord): RequirementRecord => (
+    reqItem.tool === 'dsh-agent' ? dshRunner.enrichRequirement(reqItem) : runner.enrichRequirement(reqItem)
+  )
+  const probeAllTools = async () => {
+    const dshModels = await dshRunner.listAvailableModels()
+    return runner.probeTools(dshModels)
+  }
 
   ctx.effect(() => {
     const disposeRoute = ctx.webServer.register({
@@ -73,7 +85,7 @@ export function apply(ctx: Context): void {
             (method === 'GET' && segments.length === 1 && segments[0] === 'tools')
             || (method === 'POST' && segments.length === 2 && segments[0] === 'tools' && segments[1] === 'detect')
           ) {
-            const tools = await runner.probeTools()
+            const tools = await probeAllTools()
             sendJson(res, 200, { tools })
             return
           }
@@ -83,7 +95,7 @@ export function apply(ctx: Context): void {
             const toolId = segments[1] ?? ''
             const body = await readJsonBody<{ models?: string[] }>(req)
             await store.setToolModels(toolId, Array.isArray(body.models) ? body.models : [])
-            const tools = await runner.probeTools()
+            const tools = await probeAllTools()
             sendJson(res, 200, { tools })
             return
           }
@@ -101,7 +113,7 @@ export function apply(ctx: Context): void {
               }
             }
             await store.setToolEffort(toolId, requested === '' ? undefined : requested)
-            const tools = await runner.probeTools()
+            const tools = await probeAllTools()
             sendJson(res, 200, { tools })
             return
           }
@@ -157,6 +169,7 @@ export function apply(ctx: Context): void {
               const existingReqs = await store.listRequirements(projectId)
               for (const reqItem of existingReqs) {
                 await runner.disposeRequirement(reqItem.id)
+                await dshRunner.disposeRequirement(reqItem.id)
                 await gitManager.cleanupRequirementWorktree(reqItem).catch(() => undefined)
               }
               const deleted = await store.deleteProject(projectId)
@@ -173,7 +186,7 @@ export function apply(ctx: Context): void {
           if (segments.length === 3 && segments[0] === 'projects' && segments[2] === 'requirements') {
             const projectId = segments[1] ?? ''
             if (method === 'GET') {
-              const requirements = (await store.listRequirements(projectId)).map(item => runner.enrichRequirement(item))
+              const requirements = (await store.listRequirements(projectId)).map(item => enrichRequirement(item))
               sendJson(res, 200, { requirements })
               return
             }
@@ -191,7 +204,7 @@ export function apply(ctx: Context): void {
                 id: requirementId,
                 git,
               })
-              if (body.initialPrompt !== undefined && body.initialPrompt.trim() !== '' && requirement.tool !== 'dsh-agent') {
+              if (body.initialPrompt !== undefined && body.initialPrompt.trim() !== '') {
                 requirement = await store.addPendingMessage(projectId, requirement.id, body.initialPrompt)
               }
               sendJson(res, 201, { requirement })
@@ -208,12 +221,13 @@ export function apply(ctx: Context): void {
                 sendJson(res, 404, { error: 'Requirement not found' })
                 return
               }
-              sendJson(res, 200, { requirement: runner.enrichRequirement(found.requirement) })
+              sendJson(res, 200, { requirement: enrichRequirement(found.requirement) })
               return
             }
             if (method === 'DELETE') {
               const found = await store.findRequirement(requirementId)
               await runner.disposeRequirement(requirementId)
+              await dshRunner.disposeRequirement(requirementId)
               if (found !== undefined) {
                 await gitManager.cleanupRequirementWorktree(found.requirement).catch(() => undefined)
               }
@@ -254,14 +268,10 @@ export function apply(ctx: Context): void {
               sendJson(res, 400, { error: '该需求已合并并清理独立工作区，请新建需求继续开发' })
               return
             }
-            if (found.requirement.tool === 'dsh-agent') {
-              sendJson(res, 400, { error: 'DSH Agent 需求请直接在对话视图中交互' })
-              return
-            }
             const body = await readJsonBody<{ content?: string }>(req)
             const updated = await store.addPendingMessage(found.project.id, requirementId, body.content ?? '')
             runner.notifySnapshot(updated)
-            sendJson(res, 201, { requirement: runner.enrichRequirement(updated) })
+            sendJson(res, 201, { requirement: enrichRequirement(updated) })
             return
           }
 
@@ -307,9 +317,14 @@ export function apply(ctx: Context): void {
             }
             const body = await readJsonBody<{ prompt?: string }>(req)
             const promptText = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+            const isDsh = found.requirement.tool === 'dsh-agent'
             const requirement = promptText !== ''
-              ? await runner.startTurn(found.project, found.requirement, promptText)
-              : await runner.startPendingTurn(found.project, found.requirement)
+              ? (isDsh
+                ? await dshRunner.startTurn(found.project, found.requirement, promptText)
+                : await runner.startTurn(found.project, found.requirement, promptText))
+              : (isDsh
+                ? await dshRunner.startPendingTurn(found.project, found.requirement)
+                : await runner.startPendingTurn(found.project, found.requirement))
             sendJson(res, 200, { requirement })
             return
           }
@@ -317,7 +332,7 @@ export function apply(ctx: Context): void {
           // POST /api/xwork/requirements/:requirementId/abort
           if (segments.length === 3 && segments[0] === 'requirements' && segments[2] === 'abort' && method === 'POST') {
             const requirementId = segments[1] ?? ''
-            const aborted = await runner.abort(requirementId)
+            const aborted = dshRunner.abort(requirementId) || (await runner.abort(requirementId))
             sendJson(res, 200, { aborted })
             return
           }
@@ -362,6 +377,7 @@ export function apply(ctx: Context): void {
               return
             }
             await runner.disposeRequirement(requirementId)
+            await dshRunner.disposeRequirement(requirementId)
             const updated = await gitManager.discardRequirementWorktree(found.project, found.requirement)
             sendJson(res, 200, { requirement: updated })
             return
@@ -385,7 +401,7 @@ export function apply(ctx: Context): void {
                 res.write(`data: ${JSON.stringify(payload)}\n\n`)
               }
             }
-            writeEvent({ type: 'snapshot', requirementId, requirement: runner.enrichRequirement(found.requirement) })
+            writeEvent({ type: 'snapshot', requirementId, requirement: enrichRequirement(found.requirement) })
             const unsubscribe = runner.subscribe(requirementId, writeEvent)
             const heartbeat = setInterval(() => {
               if (!res.writableEnded) res.write(': keepalive\n\n')
@@ -407,6 +423,7 @@ export function apply(ctx: Context): void {
     return () => {
       disposeRoute()
       void runner.disposeAll()
+      void dshRunner.disposeAll()
     }
   }, 'xwork-projects: webserver routes & OAR runner')
 }

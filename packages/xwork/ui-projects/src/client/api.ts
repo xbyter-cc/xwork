@@ -136,6 +136,13 @@ export interface RequirementStep {
   readonly durationSeconds?: number
 }
 
+export interface RequirementPendingMessage {
+  readonly id: string
+  readonly content: string
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
 export interface RequirementTurn {
   readonly id: string
   readonly prompt: string
@@ -158,6 +165,7 @@ export interface RequirementRecord {
   readonly git?: RequirementGitInfo
   readonly status: RequirementStatus
   readonly turns: readonly RequirementTurn[]
+  readonly pendingMessages?: readonly RequirementPendingMessage[]
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -354,6 +362,54 @@ export async function deleteRequirement(requirementId: string): Promise<void> {
   await requestJson<{ ok: boolean }>(`/api/xwork/requirements/${encodeURIComponent(requirementId)}`, {
     method: 'DELETE',
   })
+}
+
+export async function addPendingMessage(requirementId: string, content: string): Promise<RequirementRecord> {
+  const data = await requestJson<{ requirement: RequirementRecord }>(
+    `/api/xwork/requirements/${encodeURIComponent(requirementId)}/messages`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    },
+  )
+  return data.requirement
+}
+
+export async function updatePendingMessage(
+  requirementId: string,
+  messageId: string,
+  content: string,
+): Promise<RequirementRecord> {
+  const data = await requestJson<{ requirement: RequirementRecord }>(
+    `/api/xwork/requirements/${encodeURIComponent(requirementId)}/messages/${encodeURIComponent(messageId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ content }),
+    },
+  )
+  return data.requirement
+}
+
+export async function deletePendingMessage(
+  requirementId: string,
+  messageId: string,
+): Promise<RequirementRecord> {
+  const data = await requestJson<{ requirement: RequirementRecord }>(
+    `/api/xwork/requirements/${encodeURIComponent(requirementId)}/messages/${encodeURIComponent(messageId)}`,
+    { method: 'DELETE' },
+  )
+  return data.requirement
+}
+
+export async function executePendingMessages(requirementId: string): Promise<RequirementRecord> {
+  const data = await requestJson<{ requirement: RequirementRecord }>(
+    `/api/xwork/requirements/${encodeURIComponent(requirementId)}/run`,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    },
+  )
+  return data.requirement
 }
 
 export async function runRequirementPrompt(requirementId: string, prompt: string): Promise<RequirementRecord> {

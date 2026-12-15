@@ -296,6 +296,14 @@
   white-space: nowrap;
 }
 
+.reqItemDate {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .reqDetailPane {
   display: flex;
   flex-direction: column;

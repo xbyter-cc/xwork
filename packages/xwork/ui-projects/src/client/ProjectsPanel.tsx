@@ -66,6 +66,14 @@ function statusLabel(status: RequirementStatus): string {
   }
 }
 
+function formatMonthDay(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${month}-${day}`
+}
+
 function ThinkingStepsBox({
   steps,
   running,
@@ -1136,6 +1144,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                         {statusLabel(req.status)}
                       </span>
                       <span className={css.badge}>{toolMap.get(req.tool)?.label ?? req.tool}</span>
+                      <span className={css.reqItemDate}>{formatMonthDay(req.createdAt)}</span>
                     </div>
                   </button>
                 ))}

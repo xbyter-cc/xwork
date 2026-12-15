@@ -161,6 +161,13 @@ export interface RequirementStep {
   readonly durationSeconds?: number
 }
 
+export interface RequirementPendingMessage {
+  readonly id: string
+  readonly content: string
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
 export interface RequirementTurn {
   readonly id: string
   readonly prompt: string
@@ -183,6 +190,7 @@ export interface RequirementRecord {
   readonly git?: RequirementGitInfo
   readonly status: RequirementStatus
   readonly turns: readonly RequirementTurn[]
+  readonly pendingMessages?: readonly RequirementPendingMessage[]
   readonly createdAt: string
   readonly updatedAt: string
 }

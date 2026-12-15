@@ -1529,11 +1529,143 @@
   box-shadow: 0 1px 3px rgba(59, 130, 246, 0.08);
 }
 
-.chatUserMeta {
-  font-size: 11px;
+.chatPendingWrap {
+  max-width: 78%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.chatPendingWrapEditing {
+  width: min(560px, 82%);
+  max-width: 82%;
+}
+
+.chatBubbleUserPending {
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px 14px;
+  border-radius: 14px 14px 4px 14px;
+  border: 1.5px dashed rgba(59, 130, 246, 0.6);
+  background: rgba(59, 130, 246, 0.06);
+  color: var(--dsw-alias-label-primary, inherit);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.chatBubbleUserEditing {
+  width: 100%;
+  border-style: solid;
+  background: var(--dsw-alias-bg-base, rgba(59, 130, 246, 0.05));
+}
+
+.chatPendingTextarea {
+  width: 100%;
+  min-height: 72px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
+  background: var(--dsw-specific-input-major, var(--dsw-alias-bg-base, transparent));
+  color: var(--dsw-alias-label-primary, inherit);
+  padding: 8px 10px;
+  font-size: 13.5px;
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.chatPendingTextarea:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+
+.chatPendingEditActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.chatPendingActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chatPendingActionBtn {
+  border: none;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11.5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.chatPendingActionBtn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  color: var(--dsw-alias-label-primary, #111827);
+}
+
+.chatPendingActionBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.chatPendingActionBtnDanger:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-danger, rgba(239, 68, 68, 0.1));
+  color: var(--dsw-alias-state-error-primary, #ef4444);
+}
+
+.pendingExecuteBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  background: rgba(59, 130, 246, 0.06);
+}
+
+.pendingExecuteHint {
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pendingExecuteBtn {
+  border: none;
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 13px;
   font-weight: 500;
-  color: #3b82f6;
-  text-align: right;
+  background: #2563eb;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.pendingExecuteBtn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.pendingExecuteBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .chatUserText {

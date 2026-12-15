@@ -192,7 +192,7 @@ export function apply(ctx: Context): void {
                 git,
               })
               if (body.initialPrompt !== undefined && body.initialPrompt.trim() !== '' && requirement.tool !== 'dsh-agent') {
-                requirement = await runner.startTurn(project, requirement, body.initialPrompt)
+                requirement = await store.addPendingMessage(projectId, requirement.id, body.initialPrompt)
               }
               sendJson(res, 201, { requirement })
               return
@@ -242,6 +242,61 @@ export function apply(ctx: Context): void {
             }
           }
 
+          // POST /api/xwork/requirements/:requirementId/messages
+          if (segments.length === 3 && segments[0] === 'requirements' && segments[2] === 'messages' && method === 'POST') {
+            const requirementId = segments[1] ?? ''
+            const found = await store.findRequirement(requirementId)
+            if (found === undefined) {
+              sendJson(res, 404, { error: 'Requirement not found' })
+              return
+            }
+            if (found.requirement.git?.status === 'merged') {
+              sendJson(res, 400, { error: '该需求已合并并清理独立工作区，请新建需求继续开发' })
+              return
+            }
+            if (found.requirement.tool === 'dsh-agent') {
+              sendJson(res, 400, { error: 'DSH Agent 需求请直接在对话视图中交互' })
+              return
+            }
+            const body = await readJsonBody<{ content?: string }>(req)
+            const updated = await store.addPendingMessage(found.project.id, requirementId, body.content ?? '')
+            runner.notifySnapshot(updated)
+            sendJson(res, 201, { requirement: runner.enrichRequirement(updated) })
+            return
+          }
+
+          // PATCH / DELETE /api/xwork/requirements/:requirementId/messages/:messageId
+          if (segments.length === 4 && segments[0] === 'requirements' && segments[2] === 'messages') {
+            const requirementId = segments[1] ?? ''
+            const messageId = segments[3] ?? ''
+            const found = await store.findRequirement(requirementId)
+            if (found === undefined) {
+              sendJson(res, 404, { error: 'Requirement not found' })
+              return
+            }
+            if (method === 'PATCH') {
+              const body = await readJsonBody<{ content?: string }>(req)
+              const updated = await store.updatePendingMessage(found.project.id, requirementId, messageId, body.content ?? '')
+              if (updated === undefined) {
+                sendJson(res, 404, { error: 'Pending message not found' })
+                return
+              }
+              runner.notifySnapshot(updated)
+              sendJson(res, 200, { requirement: runner.enrichRequirement(updated) })
+              return
+            }
+            if (method === 'DELETE') {
+              const updated = await store.deletePendingMessage(found.project.id, requirementId, messageId)
+              if (updated === undefined) {
+                sendJson(res, 404, { error: 'Pending message not found' })
+                return
+              }
+              runner.notifySnapshot(updated)
+              sendJson(res, 200, { requirement: runner.enrichRequirement(updated) })
+              return
+            }
+          }
+
           // POST /api/xwork/requirements/:requirementId/run
           if (segments.length === 3 && segments[0] === 'requirements' && segments[2] === 'run' && method === 'POST') {
             const requirementId = segments[1] ?? ''
@@ -251,7 +306,10 @@ export function apply(ctx: Context): void {
               return
             }
             const body = await readJsonBody<{ prompt?: string }>(req)
-            const requirement = await runner.startTurn(found.project, found.requirement, body.prompt ?? '')
+            const promptText = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+            const requirement = promptText !== ''
+              ? await runner.startTurn(found.project, found.requirement, promptText)
+              : await runner.startPendingTurn(found.project, found.requirement)
             sendJson(res, 200, { requirement })
             return
           }

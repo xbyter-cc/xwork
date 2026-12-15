@@ -2,16 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, ty
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   abortRequirement,
+  addPendingMessage,
   createProject,
   createRequirement,
+  deletePendingMessage,
   deleteProject,
   deleteRequirement,
+  executePendingMessages,
   fetchProjects,
   fetchRequirement,
   fetchRequirements,
   fetchTools,
-  runRequirementPrompt,
   subscribeRequirementStream,
+  updatePendingMessage,
   updateProject,
   updateRequirementMeta,
   uploadImageAttachment,
@@ -19,6 +22,7 @@ import {
   type AiToolId,
   type EffortLevel,
   type ProjectRecord,
+  type RequirementPendingMessage,
   type RequirementRecord,
   type RequirementStatus,
   type RequirementStep,
@@ -448,10 +452,14 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
   const reqModelTouchedRef = useRef(false)
   const reqEffortTouchedRef = useRef(false)
 
-  // Follow-up prompt state
+  // Follow-up prompt & pending message editing state
   const [followUpPrompt, setFollowUpPrompt] = useState('')
   const [followUpAttachments, setFollowUpAttachments] = useState<UploadedAttachment[]>([])
   const [uploadingImage, setUploadingImage] = useState(false)
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
+  const [editingMessageContent, setEditingMessageContent] = useState('')
+  const [mutatingMessageId, setMutatingMessageId] = useState<string | null>(null)
+  const reqDetailScrollRef = useRef<HTMLDivElement | null>(null)
 
   const selectedProject = useMemo(
     () => projects.find(item => item.id === selectedProjectId) ?? null,
@@ -603,6 +611,11 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
       cancelled = true
     }
   }, [selectedProjectId, refreshTools])
+
+  useEffect(() => {
+    setEditingMessageId(null)
+    setEditingMessageContent('')
+  }, [selectedReqId])
 
   // Poll live requirement state/output reliably over HTTP (works on both Electron dsh-app:// and Web)
   useEffect(() => {
@@ -820,10 +833,75 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
     setSubmitting(true)
     setError(null)
     try {
-      const updated = await runRequirementPrompt(selectedRequirement.id, composedPrompt)
+      const updated = await addPendingMessage(selectedRequirement.id, composedPrompt)
       setRequirements(prev => prev.map(item => (item.id === updated.id ? updated : item)))
       setFollowUpPrompt('')
       setFollowUpAttachments([])
+      requestAnimationFrame(() => {
+        const el = reqDetailScrollRef.current
+        if (el !== null) el.scrollTop = el.scrollHeight
+      })
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleStartEditMessage = (message: RequirementPendingMessage): void => {
+    setEditingMessageId(message.id)
+    setEditingMessageContent(message.content)
+    setError(null)
+  }
+
+  const handleCancelEditMessage = (): void => {
+    setEditingMessageId(null)
+    setEditingMessageContent('')
+  }
+
+  const handleSaveEditMessage = async (messageId: string): Promise<void> => {
+    if (selectedRequirement === null || editingMessageContent.trim() === '') return
+    setMutatingMessageId(messageId)
+    setError(null)
+    try {
+      const updated = await updatePendingMessage(selectedRequirement.id, messageId, editingMessageContent)
+      setRequirements(prev => prev.map(item => (item.id === updated.id ? updated : item)))
+      setEditingMessageId(null)
+      setEditingMessageContent('')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setMutatingMessageId(null)
+    }
+  }
+
+  const handleDeletePendingMessage = async (messageId: string): Promise<void> => {
+    if (selectedRequirement === null) return
+    setMutatingMessageId(messageId)
+    setError(null)
+    try {
+      const updated = await deletePendingMessage(selectedRequirement.id, messageId)
+      setRequirements(prev => prev.map(item => (item.id === updated.id ? updated : item)))
+      if (editingMessageId === messageId) {
+        setEditingMessageId(null)
+        setEditingMessageContent('')
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setMutatingMessageId(null)
+    }
+  }
+
+  const handleExecutePending = async (): Promise<void> => {
+    if (selectedRequirement === null) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const updated = await executePendingMessages(selectedRequirement.id)
+      setRequirements(prev => prev.map(item => (item.id === updated.id ? updated : item)))
+      setEditingMessageId(null)
+      setEditingMessageContent('')
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -1227,7 +1305,7 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
                     </div>
                   </div>
 
-                  <div className={css.reqDetailScroll}>
+                  <div ref={reqDetailScrollRef} className={css.reqDetailScroll}>
 
                     {selectedRequirement.tool === 'dsh-agent' ? (
                       <div className={css.turnCard}>
@@ -1247,16 +1325,15 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
                           </div>
                         )}
                       </div>
-                    ) : selectedRequirement.turns.length === 0 ? (
-                      <div className={css.emptyState}>在下方输入提示词开始执行</div>
+                    ) : selectedRequirement.turns.length === 0 && (selectedRequirement.pendingMessages?.length ?? 0) === 0 ? (
+                      <div className={css.emptyState}>在下方输入内容，发送后可修改或删除，全部完成后点击「开始执行」</div>
                     ) : (
                       <div className={css.chatThread}>
-                        {selectedRequirement.turns.map((turn, idx) => (
+                        {selectedRequirement.turns.map(turn => (
                           <div key={turn.id} className={css.chatTurnGroup}>
                             {/* User message: right-aligned with accent border */}
                             <div className={css.chatRowUser}>
                               <div className={css.chatBubbleUser}>
-                                <div className={css.chatUserMeta}>我 · 第 {idx + 1} 轮</div>
                                 <div className={css.chatUserText}>{turn.prompt}</div>
                               </div>
                             </div>
@@ -1290,6 +1367,88 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
                             </div>
                           </div>
                         ))}
+
+                        {(selectedRequirement.pendingMessages ?? []).map((msg) => {
+                          const isEditing = editingMessageId === msg.id
+                          const isBusy = mutatingMessageId === msg.id || submitting || selectedRequirement.status === 'running'
+                          return (
+                            <div key={msg.id} className={css.chatRowUser}>
+                              <div className={`${css.chatPendingWrap} ${isEditing ? css.chatPendingWrapEditing : ''}`}>
+                                <div className={`${css.chatBubbleUserPending} ${isEditing ? css.chatBubbleUserEditing : ''}`}>
+                                  {isEditing ? (
+                                    <>
+                                      <textarea
+                                        className={css.chatPendingTextarea}
+                                        value={editingMessageContent}
+                                        disabled={mutatingMessageId === msg.id}
+                                        autoFocus
+                                        onChange={(e) => { setEditingMessageContent(e.target.value) }}
+                                        onKeyDown={(e) => {
+                                          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && editingMessageContent.trim() !== '') {
+                                            e.preventDefault()
+                                            void handleSaveEditMessage(msg.id)
+                                          } else if (e.key === 'Escape') {
+                                            e.preventDefault()
+                                            handleCancelEditMessage()
+                                          }
+                                        }}
+                                      />
+                                      <div className={css.chatPendingEditActions}>
+                                        <button
+                                          type="button"
+                                          className={css.secondaryBtn}
+                                          disabled={mutatingMessageId === msg.id}
+                                          onClick={handleCancelEditMessage}
+                                        >
+                                          取消
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={css.primaryBtn}
+                                          disabled={mutatingMessageId === msg.id || editingMessageContent.trim() === ''}
+                                          onClick={() => { void handleSaveEditMessage(msg.id) }}
+                                        >
+                                          保存
+                                        </button>
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <div className={css.chatUserText}>{msg.content}</div>
+                                  )}
+                                </div>
+                                {!isEditing && selectedRequirement.git?.status !== 'merged' && (
+                                  <div className={css.chatPendingActions}>
+                                    <button
+                                      type="button"
+                                      className={css.chatPendingActionBtn}
+                                      disabled={isBusy}
+                                      onClick={() => { handleStartEditMessage(msg) }}
+                                    >
+                                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M12 20h9" />
+                                        <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                                      </svg>
+                                      修改
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`${css.chatPendingActionBtn} ${css.chatPendingActionBtnDanger}`}
+                                      disabled={isBusy}
+                                      onClick={() => { void handleDeletePendingMessage(msg.id) }}
+                                    >
+                                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M3 6h18" />
+                                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                                        <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                      </svg>
+                                      删除
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )
+                        })}
                       </div>
                     )}
                   </div>
@@ -1301,10 +1460,33 @@ export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSes
                       </div>
                     ) : (
                       <div style={{ padding: '10px 20px 14px', borderTop: '1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.16))' }}>
+                        {(selectedRequirement.pendingMessages?.length ?? 0) > 0 && (
+                          <div className={css.pendingExecuteBar}>
+                            <span className={css.pendingExecuteHint}>
+                              已发送 {selectedRequirement.pendingMessages?.length ?? 0} 条待执行内容，可继续发送、修改或删除
+                            </span>
+                            <button
+                              type="button"
+                              className={css.pendingExecuteBtn}
+                              disabled={
+                                selectedRequirement.status === 'running'
+                                || submitting
+                                || editingMessageId !== null
+                                || mutatingMessageId !== null
+                              }
+                              onClick={() => { void handleExecutePending() }}
+                            >
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <polygon points="6 4 20 12 6 20 6 4" />
+                              </svg>
+                              开始执行
+                            </button>
+                          </div>
+                        )}
                         <AntigravityComposer
                           value={followUpPrompt}
                           onChange={setFollowUpPrompt}
-                          placeholder="继续输入指令...（支持 ⌘V 粘贴截图，⌘+Enter 发送）"
+                          placeholder="输入内容...（支持 ⌘V 粘贴截图，⌘+Enter 发送；发送后不会立即执行）"
                           disabled={selectedRequirement.status === 'running' || submitting}
                           running={selectedRequirement.status === 'running'}
                           uploading={uploadingImage}

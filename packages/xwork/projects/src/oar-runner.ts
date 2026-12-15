@@ -448,6 +448,15 @@ export class OarRequirementRunner {
     return state
   }
 
+  /** Emit an updated snapshot to SSE subscribers (e.g. after pending messages change). */
+  notifySnapshot(requirement: RequirementRecord): void {
+    this.emit({
+      type: 'snapshot',
+      requirementId: requirement.id,
+      requirement: this.enrichRequirement(requirement),
+    })
+  }
+
   /** Start a prompt turn asynchronously and stream text deltas to SSE subscribers. */
   async startTurn(
     project: ProjectRecord,
@@ -468,6 +477,29 @@ export class OarRequirementRunner {
     this.emit({ type: 'status', requirementId: requirement.id, turnId: turn.id, status: 'running', requirement: runningReq })
 
     void this.executeTurn(project, runningReq, turn.id, trimmed)
+    return runningReq
+  }
+
+  /** Consume queued pending messages and start a single prompt turn asynchronously. */
+  async startPendingTurn(
+    project: ProjectRecord,
+    requirement: RequirementRecord,
+  ): Promise<RequirementRecord> {
+    if (requirement.git?.status === 'merged') {
+      throw new Error('该需求已合并并清理独立工作区，请新建需求继续开发')
+    }
+    const current = this.sessions.get(requirement.id)
+    if (current?.runningTurnId !== undefined || this.agyProcesses.has(requirement.id)) {
+      throw new Error('该需求正在执行中，请等待完成或先点击停止')
+    }
+
+    const { requirement: runningReq, turn, prompt } = await this.store.consumePendingMessagesAndAppendTurn(
+      project.id,
+      requirement.id,
+    )
+    this.emit({ type: 'status', requirementId: requirement.id, turnId: turn.id, status: 'running', requirement: runningReq })
+
+    void this.executeTurn(project, runningReq, turn.id, prompt)
     return runningReq
   }
 

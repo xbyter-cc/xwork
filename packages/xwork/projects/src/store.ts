@@ -15,6 +15,7 @@ import type {
   CreateRequirementInput,
   EffortLevel,
   ProjectRecord,
+  RequirementPendingMessage,
   RequirementRecord,
   RequirementStatus,
   RequirementTurn,
@@ -279,6 +280,108 @@ export class XworkStore {
     }))
     if (requirement === undefined) throw new Error(`Requirement not found: ${requirementId}`)
     return { requirement, turn }
+  }
+
+  async addPendingMessage(
+    projectId: string,
+    requirementId: string,
+    content: string,
+  ): Promise<RequirementRecord> {
+    const trimmed = content.trim()
+    if (trimmed === '') throw new Error('Message content cannot be empty')
+    const now = new Date().toISOString()
+    const message: RequirementPendingMessage = {
+      id: randomUUID(),
+      content: trimmed,
+      createdAt: now,
+      updatedAt: now,
+    }
+    const requirement = await this.updateRequirement(projectId, requirementId, current => ({
+      ...current,
+      pendingMessages: [...(current.pendingMessages ?? []), message],
+    }))
+    if (requirement === undefined) throw new Error(`Requirement not found: ${requirementId}`)
+    return requirement
+  }
+
+  async updatePendingMessage(
+    projectId: string,
+    requirementId: string,
+    messageId: string,
+    content: string,
+  ): Promise<RequirementRecord | undefined> {
+    const trimmed = content.trim()
+    if (trimmed === '') throw new Error('Message content cannot be empty')
+    const state = { matched: false }
+    const now = new Date().toISOString()
+    const requirement = await this.updateRequirement(projectId, requirementId, (current) => {
+      const existing = current.pendingMessages ?? []
+      const next = existing.map((msg) => {
+        if (msg.id !== messageId) return msg
+        state.matched = true
+        return {
+          ...msg,
+          content: trimmed,
+          updatedAt: now,
+        }
+      })
+      return state.matched ? { ...current, pendingMessages: next } : current
+    })
+    return state.matched ? requirement : undefined
+  }
+
+  async deletePendingMessage(
+    projectId: string,
+    requirementId: string,
+    messageId: string,
+  ): Promise<RequirementRecord | undefined> {
+    const state = { matched: false }
+    const requirement = await this.updateRequirement(projectId, requirementId, (current) => {
+      const existing = current.pendingMessages ?? []
+      const next = existing.filter((msg) => {
+        if (msg.id === messageId) {
+          state.matched = true
+          return false
+        }
+        return true
+      })
+      return state.matched ? { ...current, pendingMessages: next } : current
+    })
+    return state.matched ? requirement : undefined
+  }
+
+  async consumePendingMessagesAndAppendTurn(
+    projectId: string,
+    requirementId: string,
+  ): Promise<{ requirement: RequirementRecord; turn: RequirementTurn; prompt: string }> {
+    let createdTurn: RequirementTurn | undefined
+    let combinedPrompt = ''
+    const requirement = await this.updateRequirement(projectId, requirementId, (current) => {
+      const pending = current.pendingMessages ?? []
+      const prompt = pending.map(msg => msg.content.trim()).filter(Boolean).join('\n\n')
+      if (prompt === '') {
+        throw new Error('没有待执行的内容，请先发送消息')
+      }
+      combinedPrompt = prompt
+      const turn: RequirementTurn = {
+        id: randomUUID(),
+        prompt,
+        output: '',
+        status: 'running',
+        startedAt: new Date().toISOString(),
+      }
+      createdTurn = turn
+      return {
+        ...current,
+        status: 'running',
+        pendingMessages: [],
+        turns: [...current.turns, turn],
+      }
+    })
+    if (requirement === undefined || createdTurn === undefined) {
+      throw new Error(`Requirement not found: ${requirementId}`)
+    }
+    return { requirement, turn: createdTurn, prompt: combinedPrompt }
   }
 
   async finishTurn(

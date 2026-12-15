@@ -118,4 +118,52 @@ describe('XworkStore', () => {
     expect(resetAgy?.defaultEffort).toBe('medium')
     expect(resetAgy?.effortSource).toBe('default')
   })
+
+  it('adds, edits, deletes, and consumes pending messages before execution', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'xwork-pending-test-'))
+    dirs.push(dir)
+    const store = new XworkStore(dir)
+
+    const project = await store.createProject({
+      name: 'Pending Demo',
+      workspaceDir: dir,
+      defaultTool: 'antigravity',
+    })
+    const requirement = await store.createRequirement(project.id, {
+      title: 'Staged messages requirement',
+      tool: 'antigravity',
+    })
+
+    const afterAdd1 = await store.addPendingMessage(project.id, requirement.id, 'First instruction')
+    expect(afterAdd1.status).toBe('idle')
+    expect(afterAdd1.turns).toHaveLength(0)
+    expect(afterAdd1.pendingMessages).toHaveLength(1)
+    expect(afterAdd1.pendingMessages?.[0]?.content).toBe('First instruction')
+
+    const afterAdd2 = await store.addPendingMessage(project.id, requirement.id, 'Second instruction')
+    const afterAdd3 = await store.addPendingMessage(project.id, requirement.id, 'Third instruction')
+    expect(afterAdd3.pendingMessages).toHaveLength(3)
+
+    const firstId = afterAdd1.pendingMessages?.[0]?.id ?? ''
+    const secondId = afterAdd2.pendingMessages?.[1]?.id ?? ''
+
+    const afterEdit = await store.updatePendingMessage(project.id, requirement.id, firstId, 'First instruction (edited)')
+    expect(afterEdit?.pendingMessages?.[0]?.content).toBe('First instruction (edited)')
+
+    const afterDelete = await store.deletePendingMessage(project.id, requirement.id, secondId)
+    expect(afterDelete?.pendingMessages).toHaveLength(2)
+    expect(afterDelete?.pendingMessages?.map(m => m.content)).toEqual([
+      'First instruction (edited)',
+      'Third instruction',
+    ])
+
+    const { requirement: runningReq, turn, prompt } = await store.consumePendingMessagesAndAppendTurn(project.id, requirement.id)
+    expect(prompt).toBe('First instruction (edited)\n\nThird instruction')
+    expect(runningReq.status).toBe('running')
+    expect(runningReq.pendingMessages).toEqual([])
+    expect(runningReq.turns).toHaveLength(1)
+    expect(turn.prompt).toBe('First instruction (edited)\n\nThird instruction')
+
+    await expect(store.consumePendingMessagesAndAppendTurn(project.id, requirement.id)).rejects.toThrow()
+  })
 })

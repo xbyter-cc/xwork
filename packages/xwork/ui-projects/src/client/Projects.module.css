@@ -363,6 +363,19 @@
   white-space: nowrap;
 }
 
+.reqDetailMeta {
+  margin-top: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reqDetailMeta > * {
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
 .reqDetailActions {
   display: flex;
   align-items: center;

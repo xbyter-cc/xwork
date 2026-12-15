@@ -1261,7 +1261,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                     )}
                     <div className={css.reqDetailHeaderMain}>
                       <h2 className={css.reqDetailTitle} title={selectedRequirement.title}>{selectedRequirement.title}</h2>
-                      <div className={css.cardMeta} style={{ marginTop: 6 }}>
+                      <div className={css.reqDetailMeta}>
                         <span className={css.badge}>
                           <span className={`${css.statusDot} ${statusDotClass(selectedRequirement.status)}`} />
                           {statusLabel(selectedRequirement.status)}

@@ -182,6 +182,7 @@ function AntigravityComposer({
   effortOptions,
   onEffortChange,
   onSubmit,
+  onSendAndExecute,
   onAbort,
   showToolSelector,
 }: {
@@ -205,6 +206,7 @@ function AntigravityComposer({
   effortOptions?: readonly { value: EffortLevel; label: string }[]
   onEffortChange?: (next: EffortLevel) => void
   onSubmit: () => void
+  onSendAndExecute?: () => void
   onAbort?: () => void
   showToolSelector?: boolean
 }) {
@@ -247,7 +249,15 @@ function AntigravityComposer({
         onChange={(e) => { onChange(e.target.value) }}
         onPaste={onPaste}
         onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canSend) {
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+          if (e.metaKey || e.ctrlKey) {
+            if (canSend) {
+              e.preventDefault()
+              ;(onSendAndExecute ?? onSubmit)()
+            }
+            return
+          }
+          if (!e.shiftKey && !e.altKey && canSend) {
             e.preventDefault()
             onSubmit()
           }
@@ -344,7 +354,7 @@ function AntigravityComposer({
             <button
               type="button"
               className={css.agSendBtn}
-              title="发送 (⌘+Enter)"
+              title="发送 (Enter)，⌘+Enter 发送并执行"
               aria-label="发送"
               disabled={!canSend}
               onClick={onSubmit}
@@ -783,7 +793,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     })
   }
 
-  const handleCreateRequirement = async (): Promise<void> => {
+  const handleCreateRequirement = async (execute = false): Promise<void> => {
     const composedPrompt = buildPromptWithAttachments(reqPrompt, reqAttachments)
     if (selectedProject === null || composedPrompt === '') return
     setSubmitting(true)
@@ -803,6 +813,10 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
       setSelectedReqId(created.id)
       setCreatingReq(false)
       setReqAttachments([])
+      if (execute) {
+        const running = await executePendingMessages(created.id)
+        setRequirements(prev => prev.map(item => (item.id === running.id ? running : item)))
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -810,7 +824,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     }
   }
 
-  const handleSendFollowUp = async (): Promise<void> => {
+  const handleSendFollowUp = async (execute = false): Promise<void> => {
     const composedPrompt = buildPromptWithAttachments(followUpPrompt, followUpAttachments)
     if (selectedRequirement === null || composedPrompt === '') return
     setSubmitting(true)
@@ -824,6 +838,12 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
         const el = reqDetailScrollRef.current
         if (el !== null) el.scrollTop = el.scrollHeight
       })
+      if (execute) {
+        const running = await executePendingMessages(selectedRequirement.id)
+        setRequirements(prev => prev.map(item => (item.id === running.id ? running : item)))
+        setEditingMessageId(null)
+        setEditingMessageContent('')
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -961,6 +981,9 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
   const onReqSubmit = useCallback(() => {
     void handleCreateRequirement()
   }, [handleCreateRequirement])
+  const onReqSendAndExecute = useCallback(() => {
+    void handleCreateRequirement(true)
+  }, [handleCreateRequirement])
 
   const onFollowUpPaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
     void handlePasteImages(e, 'followup')
@@ -973,6 +996,9 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
   }, [])
   const onFollowUpSubmit = useCallback(() => {
     void handleSendFollowUp()
+  }, [handleSendFollowUp])
+  const onFollowUpSendAndExecute = useCallback(() => {
+    void handleSendFollowUp(true)
   }, [handleSendFollowUp])
   const onFollowUpAbort = useCallback(() => {
     void handleAbort()
@@ -1148,7 +1174,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   <AntigravityComposer
                     value={reqPrompt}
                     onChange={setReqPrompt}
-                    placeholder="描述你的需求...（支持 ⌘V 粘贴截图，⌘+Enter 发送）"
+                    placeholder="描述你的需求...（Enter 发送，⌘+Enter 发送并执行，Shift+Enter 换行；支持 ⌘V 粘贴截图）"
                     disabled={submitting}
                     uploading={uploadingImage}
                     attachments={reqAttachments}
@@ -1166,6 +1192,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                     effortOptions={reqEffortOptions}
                     onEffortChange={onReqEffortChange}
                     onSubmit={onReqSubmit}
+                    onSendAndExecute={onReqSendAndExecute}
                   />
                 </div>
               ) : (
@@ -1291,7 +1318,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   <div ref={reqDetailScrollRef} className={css.reqDetailScroll}>
 
                     {selectedRequirement.turns.length === 0 && (selectedRequirement.pendingMessages?.length ?? 0) === 0 ? (
-                      <div className={css.emptyState}>在下方输入内容，发送后可修改或删除，全部完成后点击「开始执行」</div>
+                      <div className={css.emptyState}>在下方输入内容，发送后可修改或删除，全部完成后点击「立即执行」</div>
                     ) : (
                       <div className={css.chatThread}>
                         {selectedRequirement.turns.map(turn => (
@@ -1381,7 +1408,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                                     <div className={css.chatUserText}>{msg.content}</div>
                                   )}
                                 </div>
-                                {!isEditing && selectedRequirement.git?.status !== 'merged' && (
+                                {!isEditing && (
                                   <div className={css.chatPendingActions}>
                                     <button
                                       type="button"
@@ -1418,56 +1445,56 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                     )}
                   </div>
 
-                  {selectedRequirement.git?.status === 'merged' ? (
-                    <div className={css.gitMergedNoticeBar}>
-                      该需求的代码变更已合并至主分支，独立 Worktree 与临时分支已自动清理。如需继续开发，请点击右上角「+ 新建需求」。
-                    </div>
-                  ) : (
-                    <div style={{ padding: '10px 20px 14px', borderTop: '1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.16))' }}>
-                      {(selectedRequirement.pendingMessages?.length ?? 0) > 0 && (
-                        <div className={css.pendingExecuteBar}>
-                          <span className={css.pendingExecuteHint}>
-                            已发送 {selectedRequirement.pendingMessages?.length ?? 0} 条待执行内容，可继续发送、修改或删除
-                          </span>
-                          <button
-                            type="button"
-                            className={css.pendingExecuteBtn}
-                            disabled={
-                              selectedRequirement.status === 'running'
-                                || submitting
-                                || editingMessageId !== null
-                                || mutatingMessageId !== null
-                            }
-                            onClick={() => { void handleExecutePending() }}
-                          >
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                              <polygon points="6 4 20 12 6 20 6 4" />
-                            </svg>
-                            开始执行
-                          </button>
-                        </div>
-                      )}
-                      <AntigravityComposer
-                        value={followUpPrompt}
-                        onChange={setFollowUpPrompt}
-                        placeholder="输入内容...（支持 ⌘V 粘贴截图，⌘+Enter 发送；发送后不会立即执行）"
-                        disabled={selectedRequirement.status === 'running' || submitting}
-                        running={selectedRequirement.status === 'running'}
-                        uploading={uploadingImage}
-                        attachments={followUpAttachments}
-                        onPaste={onFollowUpPaste}
-                        onPickFiles={onFollowUpPickFiles}
-                        onRemoveAttachment={onFollowUpRemoveAttachment}
-                        tools={tools}
-                        tool={selectedRequirement.tool}
-                        model={selectedRequirement.model ?? firstModelForTool(selectedRequirement.tool)}
-                        modelOptions={toolMap.get(selectedRequirement.tool)?.defaultModels ?? []}
-                        effort={selectedRequirement.effort ?? 'medium'}
-                        onSubmit={onFollowUpSubmit}
-                        onAbort={onFollowUpAbort}
-                      />
-                    </div>
-                  )}
+                  <div style={{ padding: '10px 20px 14px', borderTop: '1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.16))' }}>
+                    {selectedRequirement.git?.status === 'merged' && (
+                      <div className={css.gitMergedNoticeBar}>
+                        该需求已合并至主分支；可继续发送内容修改需求，立即执行时会自动从主分支创建新的独立工作区。
+                      </div>
+                    )}
+                    {(selectedRequirement.pendingMessages?.length ?? 0) > 0 && (
+                      <div className={css.pendingExecuteBar}>
+                        <span className={css.pendingExecuteHint}>
+                          已发送 {selectedRequirement.pendingMessages?.length ?? 0} 条待执行内容，可继续发送、修改或删除
+                        </span>
+                        <button
+                          type="button"
+                          className={css.pendingExecuteBtn}
+                          disabled={
+                            selectedRequirement.status === 'running'
+                              || submitting
+                              || editingMessageId !== null
+                              || mutatingMessageId !== null
+                          }
+                          onClick={() => { void handleExecutePending() }}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <polygon points="6 4 20 12 6 20 6 4" />
+                          </svg>
+                          立即执行
+                        </button>
+                      </div>
+                    )}
+                    <AntigravityComposer
+                      value={followUpPrompt}
+                      onChange={setFollowUpPrompt}
+                      placeholder="输入内容...（Enter 发送，⌘+Enter 发送并执行，Shift+Enter 换行；支持 ⌘V 粘贴截图）"
+                      disabled={selectedRequirement.status === 'running' || submitting}
+                      running={selectedRequirement.status === 'running'}
+                      uploading={uploadingImage}
+                      attachments={followUpAttachments}
+                      onPaste={onFollowUpPaste}
+                      onPickFiles={onFollowUpPickFiles}
+                      onRemoveAttachment={onFollowUpRemoveAttachment}
+                      tools={tools}
+                      tool={selectedRequirement.tool}
+                      model={selectedRequirement.model ?? firstModelForTool(selectedRequirement.tool)}
+                      modelOptions={toolMap.get(selectedRequirement.tool)?.defaultModels ?? []}
+                      effort={selectedRequirement.effort ?? 'medium'}
+                      onSubmit={onFollowUpSubmit}
+                      onSendAndExecute={onFollowUpSendAndExecute}
+                      onAbort={onFollowUpAbort}
+                    />
+                  </div>
                 </>
               )}
             </section>

@@ -285,9 +285,6 @@ export class DshRequirementRunner {
   ): Promise<RequirementRecord> {
     const trimmed = prompt.trim()
     if (trimmed === '') throw new Error('Prompt cannot be empty')
-    if (requirement.git?.status === 'merged') {
-      throw new Error('该需求已合并并清理独立工作区，请新建需求继续开发')
-    }
     const current = this.agents.get(requirement.id)
     if (current?.runningTurnId !== undefined) {
       throw new Error('该需求正在执行中，请等待完成或先点击停止')
@@ -304,9 +301,6 @@ export class DshRequirementRunner {
     project: ProjectRecord,
     requirement: RequirementRecord,
   ): Promise<RequirementRecord> {
-    if (requirement.git?.status === 'merged') {
-      throw new Error('该需求已合并并清理独立工作区，请新建需求继续开发')
-    }
     const current = this.agents.get(requirement.id)
     if (current?.runningTurnId !== undefined) {
       throw new Error('该需求正在执行中，请等待完成或先点击停止')

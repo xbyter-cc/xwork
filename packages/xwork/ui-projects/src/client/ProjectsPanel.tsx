@@ -346,7 +346,7 @@ function AntigravityComposer({
         </div>
 
         <div className={css.agBottomRight}>
-          {running && onAbort !== undefined ? (
+          {running && onAbort !== undefined && (
             <button
               type="button"
               className={css.agStopBtn}
@@ -358,21 +358,20 @@ function AntigravityComposer({
                 <rect x="2" y="2" width="8" height="8" rx="1.5" />
               </svg>
             </button>
-          ) : (
-            <button
-              type="button"
-              className={css.agSendBtn}
-              title="发送 (Enter)，⌘+Enter 发送并执行"
-              aria-label="发送"
-              disabled={!canSend}
-              onClick={onSubmit}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5 12h14" />
-                <path d="m13 6 6 6-6 6" />
-              </svg>
-            </button>
           )}
+          <button
+            type="button"
+            className={css.agSendBtn}
+            title={running ? '发送（加入待执行队列）' : '发送 (Enter)，⌘+Enter 发送并执行'}
+            aria-label="发送"
+            disabled={!canSend}
+            onClick={onSubmit}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M5 12h14" />
+              <path d="m13 6 6 6-6 6" />
+            </svg>
+          </button>
         </div>
       </div>
     </div>
@@ -840,6 +839,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
   const handleSendFollowUp = async (execute = false): Promise<void> => {
     const composedPrompt = buildPromptWithAttachments(followUpPrompt, followUpAttachments)
     if (selectedRequirement === null || composedPrompt === '') return
+    const shouldExecute = execute && selectedRequirement.status !== 'running'
     setSubmitting(true)
     setError(null)
     try {
@@ -851,7 +851,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
         const el = reqDetailScrollRef.current
         if (el !== null) el.scrollTop = el.scrollHeight
       })
-      if (execute) {
+      if (shouldExecute) {
         const running = await executePendingMessages(selectedRequirement.id)
         setRequirements(prev => prev.map(item => (item.id === running.id ? running : item)))
         setEditingMessageId(null)
@@ -910,7 +910,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
   }
 
   const handleExecutePending = async (): Promise<void> => {
-    if (selectedRequirement === null) return
+    if (selectedRequirement === null || selectedRequirement.status === 'running') return
     setSubmitting(true)
     setError(null)
     try {
@@ -1105,9 +1105,19 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
         <>
           <header className={css.header}>
             <div className={css.headerLeft}>
-              <button type="button" className={css.secondaryBtn} onClick={() => { setSelectedProjectId(null) }}>
-                ← 项目列表
-              </button>
+              <span className={`${css.iconTooltipWrap} ${css.iconTooltipWrapLeft}`} data-tooltip="返回项目列表">
+                <button
+                  type="button"
+                  className={css.iconActionBtn}
+                  aria-label="返回项目列表"
+                  onClick={() => { setSelectedProjectId(null) }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M19 12H5" />
+                    <path d="m12 19-7-7 7-7" />
+                  </svg>
+                </button>
+              </span>
               <div style={{ minWidth: 0 }}>
                 <h1 className={css.title}>{selectedProject.name}</h1>
                 <p className={css.subtitle}>{selectedProject.workspaceDir}</p>
@@ -1484,31 +1494,36 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                     {(selectedRequirement.pendingMessages?.length ?? 0) > 0 && (
                       <div className={css.pendingExecuteBar}>
                         <span className={css.pendingExecuteHint}>
-                          已发送 {selectedRequirement.pendingMessages?.length ?? 0} 条待执行内容，可继续发送、修改或删除
+                          {selectedRequirement.status === 'running'
+                            ? `AI 执行中，已排队 ${selectedRequirement.pendingMessages?.length ?? 0} 条待执行内容，当前执行完成后可立即执行`
+                            : `已发送 ${selectedRequirement.pendingMessages?.length ?? 0} 条待执行内容，可继续发送、修改或删除`}
                         </span>
-                        <button
-                          type="button"
-                          className={css.pendingExecuteBtn}
-                          disabled={
-                            selectedRequirement.status === 'running'
-                              || submitting
+                        {selectedRequirement.status !== 'running' && (
+                          <button
+                            type="button"
+                            className={css.pendingExecuteBtn}
+                            disabled={
+                              submitting
                               || editingMessageId !== null
                               || mutatingMessageId !== null
-                          }
-                          onClick={() => { void handleExecutePending() }}
-                        >
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <polygon points="6 4 20 12 6 20 6 4" />
-                          </svg>
-                          立即执行
-                        </button>
+                            }
+                            onClick={() => { void handleExecutePending() }}
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <polygon points="6 4 20 12 6 20 6 4" />
+                            </svg>
+                            立即执行
+                          </button>
+                        )}
                       </div>
                     )}
                     <AntigravityComposer
                       value={followUpPrompt}
                       onChange={setFollowUpPrompt}
-                      placeholder="输入内容...（Enter 发送，⌘+Enter 发送并执行，Shift+Enter 换行；支持 ⌘V 粘贴截图）"
-                      disabled={selectedRequirement.status === 'running' || submitting}
+                      placeholder={selectedRequirement.status === 'running'
+                        ? 'AI 执行中，可继续输入并发送到待执行队列...（Enter 发送，Shift+Enter 换行；支持 ⌘V 粘贴截图）'
+                        : '输入内容...（Enter 发送，⌘+Enter 发送并执行，Shift+Enter 换行；支持 ⌘V 粘贴截图）'}
+                      disabled={submitting}
                       running={selectedRequirement.status === 'running'}
                       uploading={uploadingImage}
                       attachments={followUpAttachments}

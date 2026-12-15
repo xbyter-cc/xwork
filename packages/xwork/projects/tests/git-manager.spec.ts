@@ -121,6 +121,45 @@ describe('XworkGitManager', () => {
     expect(await readFile(join(repoDir, 'README.md'), 'utf8')).toContain('hello from req2')
   })
 
+  it('recreates a merged requirement worktree so it can be modified and merged again', async () => {
+    const { root, store, manager } = await makeSandbox()
+    const repoDir = join(root, 'continue-repo')
+    await initRepo(repoDir, { 'src/app.ts': 'export const a = 1\n' })
+
+    const project = await store.createProject({
+      name: 'ContinueRepo',
+      workspaceDir: repoDir,
+      defaultTool: 'antigravity',
+    })
+
+    const reqId = 'eeeeeeee-0000-0000-0000-000000000001'
+    const git1 = await manager.createRequirementWorktree(project, reqId)
+    const req = await store.createRequirement(project.id, { id: reqId, title: 'Continue after merge', tool: 'antigravity', git: git1 })
+
+    await writeFile(join(git1.effectiveCwd, 'src/app.ts'), 'export const a = 2\n', 'utf8')
+    const firstMerge = await manager.mergeRequirement(project, req)
+    expect(firstMerge.ok).toBe(true)
+    expect(firstMerge.requirement?.git?.status).toBe('merged')
+    expect(await exists(git1.repos[0]!.worktreePath)).toBe(false)
+
+    // Continuing a merged requirement recreates its isolated worktree from the latest main branch.
+    const reopened = await manager.ensureRequirementWorktree(project, firstMerge.requirement!)
+    expect(reopened.git?.status).toBe('active')
+    expect(reopened.git?.repos[0]?.status).toBe('active')
+    expect(await exists(reopened.git!.repos[0]!.worktreePath)).toBe(true)
+    expect(await readFile(join(reopened.git!.effectiveCwd, 'src/app.ts'), 'utf8')).toBe('export const a = 2\n')
+
+    // Fresh worktree has no pending diff until modified again.
+    const cleanDiff = await manager.getRequirementDiff(reopened)
+    expect(cleanDiff.totalFiles).toBe(0)
+
+    await writeFile(join(reopened.git!.effectiveCwd, 'src/app.ts'), 'export const a = 3\n', 'utf8')
+    const secondMerge = await manager.mergeRequirement(project, reopened)
+    expect(secondMerge.ok).toBe(true)
+    expect(secondMerge.requirement?.git?.status).toBe('merged')
+    expect(await readFile(join(repoDir, 'src/app.ts'), 'utf8')).toBe('export const a = 3\n')
+  })
+
   it('blocks merge when main repo is dirty and safely auto-aborts on merge conflict', async () => {
     const { root, store, manager } = await makeSandbox()
     const repoDir = join(root, 'conflict-repo')

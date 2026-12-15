@@ -264,10 +264,6 @@ export function apply(ctx: Context): void {
               sendJson(res, 404, { error: 'Requirement not found' })
               return
             }
-            if (found.requirement.git?.status === 'merged') {
-              sendJson(res, 400, { error: '该需求已合并并清理独立工作区，请新建需求继续开发' })
-              return
-            }
             const body = await readJsonBody<{ content?: string }>(req)
             const updated = await store.addPendingMessage(found.project.id, requirementId, body.content ?? '')
             runner.notifySnapshot(updated)
@@ -318,13 +314,14 @@ export function apply(ctx: Context): void {
             const body = await readJsonBody<{ prompt?: string }>(req)
             const promptText = typeof body.prompt === 'string' ? body.prompt.trim() : ''
             const isDsh = found.requirement.tool === 'dsh-agent'
+            const runnable = await gitManager.ensureRequirementWorktree(found.project, found.requirement)
             const requirement = promptText !== ''
               ? (isDsh
-                ? await dshRunner.startTurn(found.project, found.requirement, promptText)
-                : await runner.startTurn(found.project, found.requirement, promptText))
+                ? await dshRunner.startTurn(found.project, runnable, promptText)
+                : await runner.startTurn(found.project, runnable, promptText))
               : (isDsh
-                ? await dshRunner.startPendingTurn(found.project, found.requirement)
-                : await runner.startPendingTurn(found.project, found.requirement))
+                ? await dshRunner.startPendingTurn(found.project, runnable)
+                : await runner.startPendingTurn(found.project, runnable))
             sendJson(res, 200, { requirement })
             return
           }

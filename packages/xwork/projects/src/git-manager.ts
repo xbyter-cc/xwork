@@ -884,6 +884,40 @@ export class XworkGitManager {
     }
   }
 
+  /**
+   * Ensure the requirement has a live isolated worktree before running a new turn.
+   * When a requirement was merged (or cleaned) its temporary worktree and branch were removed,
+   * so recreate them from the current base branch to let the user continue modifying the requirement.
+   */
+  async ensureRequirementWorktree(
+    project: ProjectRecord,
+    requirement: RequirementRecord,
+  ): Promise<RequirementRecord> {
+    const git = requirement.git
+    if (git === undefined || git.mode === 'none') return requirement
+
+    for (const repo of git.repos) {
+      if (repo.status === 'active' && await isDirectory(repo.worktreePath)) {
+        return requirement
+      }
+    }
+
+    if (git.rootWorktreeDir !== undefined) {
+      await rm(git.rootWorktreeDir, { recursive: true, force: true }).catch(() => undefined)
+    }
+
+    const nextGit = await this.createRequirementWorktree(project, requirement.id)
+    if (nextGit.mode === 'none') {
+      throw new Error(nextGit.reason ?? '重新创建需求工作区失败')
+    }
+
+    const updated = await this.store.updateRequirement(project.id, requirement.id, current => ({
+      ...current,
+      git: nextGit,
+    }))
+    return updated ?? { ...requirement, git: nextGit }
+  }
+
   async cleanupRequirementWorktree(requirement: RequirementRecord): Promise<void> {
     const git = requirement.git
     if (git === undefined || git.mode === 'none') return

@@ -127,7 +127,7 @@ const OAR_TOOLS: readonly {
 
 const DSH_AGENT_DESCRIPTOR: AiToolDescriptor = {
   id: 'dsh-agent',
-  label: 'DSH 内置 Agent',
+  label: 'DSH',
   kind: 'dsh',
   installed: true,
   detail: '复用 dsh 已配置的 DeepSeek / Pi-AI 模型与工作区会话',

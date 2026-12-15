@@ -217,7 +217,7 @@ export class DshRequirementRunner {
 
     const agentsService = this.ctx.get('agents')
     if (agentsService === undefined) {
-      throw new Error('DSH Agent 服务未就绪，无法启动内置 Agent')
+      throw new Error('DSH 服务未就绪，无法启动内置 Agent')
     }
 
     await mkdir(cwd, { recursive: true })
@@ -373,7 +373,7 @@ export class DshRequirementRunner {
       upsertStep({
         id: 'launch',
         kind: 'status',
-        title: '启动 DSH 内置 Agent',
+        title: '启动 DSH',
         summary: `${selection !== undefined ? `${selection.provider}/${selection.model}` : '默认模型'} · ${active.cwd}`,
         status: 'completed',
       })

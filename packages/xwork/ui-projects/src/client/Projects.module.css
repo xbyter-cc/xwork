@@ -460,6 +460,36 @@
   color: var(--dsw-alias-label-secondary, #6b7280);
 }
 
+.checkboxRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.checkboxRow input {
+  margin: 2px 0 0;
+  flex-shrink: 0;
+}
+
+.checkboxText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.checkboxTitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary, #111827);
+}
+
+.fieldHint {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+
 .input,
 .select,
 .textarea {

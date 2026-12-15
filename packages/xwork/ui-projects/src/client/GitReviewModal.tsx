@@ -181,20 +181,23 @@ export function GitReviewModal({ requirement, onClose, onRequirementUpdated }: G
   const selectedCount = changeableRepos.filter(r => selectedRepoIds.has(r.repoId)).length
   const dirtySelectedRepos = changeableRepos.filter(r => selectedRepoIds.has(r.repoId) && r.mainRepoDirty)
   const isMultiRepo = (diff?.repos.length ?? 0) > 1
+  const isDirect = diff?.mode === 'direct' || requirement.git?.mode === 'direct'
 
   return (
     <div className={css.modalBackdrop} onClick={onClose}>
       <div className={css.gitModal} onClick={(e) => { e.stopPropagation() }}>
         <header className={css.gitModalHeader}>
           <div className={css.gitModalTitleWrap}>
-            <h2 className={css.gitModalTitle}>Git 变更审核与合并</h2>
+            <h2 className={css.gitModalTitle}>{isDirect ? 'Git 变更审核与提交' : 'Git 变更审核与合并'}</h2>
             {diff !== null && (
               <div className={css.gitHeaderMeta}>
                 <span className={css.badge}>
                   {isMultiRepo ? `${diff.totalReposWithChanges} / ${diff.repos.length} 个仓库有改动` : (diff.repos[0]?.branchName ?? '')}
                 </span>
                 {!isMultiRepo && diff.repos[0] !== undefined && (
-                  <span className={css.gitMuted}>→ {diff.repos[0].baseBranch}</span>
+                  isDirect
+                    ? <span className={css.gitMuted}>（当前分支直接提交）</span>
+                    : <span className={css.gitMuted}>→ {diff.repos[0].baseBranch}</span>
                 )}
                 <span className={css.badge}>{diff.totalFiles} 个文件</span>
                 <span className={css.gitStatAdd}>+{diff.totalInsertions}</span>
@@ -255,7 +258,7 @@ export function GitReviewModal({ requirement, onClose, onRequirementUpdated }: G
           {loading ? (
             <div className={css.emptyState} style={{ gridColumn: '1 / -1' }}>正在读取 Git 变更...</div>
           ) : diff === null || diff.repos.length === 0 ? (
-            <div className={css.emptyState} style={{ gridColumn: '1 / -1' }}>当前需求未关联 Git Worktree</div>
+            <div className={css.emptyState} style={{ gridColumn: '1 / -1' }}>当前需求未关联 Git 仓库</div>
           ) : (
             <>
               <aside className={css.gitSidebar}>
@@ -294,7 +297,7 @@ export function GitReviewModal({ requirement, onClose, onRequirementUpdated }: G
                           <div className={css.gitRepoBadges}>
                             {repo.status === 'merged' && (
                               <span className={css.gitMergedPill}>
-                                已合并 {repo.mergeCommitSha?.slice(0, 7) ?? ''}
+                                {isDirect ? '已提交' : '已合并'} {repo.mergeCommitSha?.slice(0, 7) ?? ''}
                               </span>
                             )}
                             {repo.status === 'active' && !repo.hasChanges && (
@@ -306,7 +309,16 @@ export function GitReviewModal({ requirement, onClose, onRequirementUpdated }: G
                           </div>
                         </div>
                         <div className={css.gitRepoBranchLine}>
-                          <code>{repo.branchName}</code> → <code>{repo.baseBranch}</code>
+                          {isDirect ? (
+                            <>
+                              <code>{repo.branchName}</code>
+                              <span className={css.gitMuted}>（当前分支，直接提交）</span>
+                            </>
+                          ) : (
+                            <>
+                              <code>{repo.branchName}</code> → <code>{repo.baseBranch}</code>
+                            </>
+                          )}
                         </div>
 
                         {repo.files.length > 0 && (
@@ -368,7 +380,9 @@ export function GitReviewModal({ requirement, onClose, onRequirementUpdated }: G
                 disabled={merging || dirtySelectedRepos.length > 0}
                 onClick={() => { void runMerge(changeableRepos.filter(r => selectedRepoIds.has(r.repoId)).map(r => r.repoId)) }}
               >
-                {merging ? '合并中...' : `合并已选 (${selectedCount} 个仓库)`}
+                {merging
+                  ? (isDirect ? '提交中...' : '合并中...')
+                  : `${isDirect ? '提交' : '合并'}已选 (${selectedCount} 个仓库)`}
               </button>
             )}
             <button
@@ -378,10 +392,14 @@ export function GitReviewModal({ requirement, onClose, onRequirementUpdated }: G
               onClick={() => { void runMerge() }}
             >
               {merging
-                ? '正在合并...'
+                ? (isDirect ? '正在提交...' : '正在合并...')
                 : changeableRepos.length > 1
-                  ? `一键合并全部 (${changeableRepos.length} 个仓库)`
-                  : `确认合并到 ${changeableRepos[0]?.baseBranch ?? '主分支'}`}
+                  ? (isDirect
+                    ? `一键提交全部 (${changeableRepos.length} 个仓库)`
+                    : `一键合并全部 (${changeableRepos.length} 个仓库)`)
+                  : (isDirect
+                    ? `确认提交到当前分支 ${changeableRepos[0]?.branchName ?? ''}`.trim()
+                    : `确认合并到 ${changeableRepos[0]?.baseBranch ?? '主分支'}`)}
             </button>
           </div>
         </footer>

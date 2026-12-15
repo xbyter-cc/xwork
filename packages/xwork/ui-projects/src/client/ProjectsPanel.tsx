@@ -454,6 +454,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
   const [projName, setProjName] = useState('')
   const [projDesc, setProjDesc] = useState('')
   const [projDir, setProjDir] = useState('')
+  const [projUseWorktree, setProjUseWorktree] = useState(true)
   const [projTool, setProjTool] = useState<AiToolId>('codex')
   const [projModel, setProjModel] = useState('')
 
@@ -705,6 +706,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     setProjName('')
     setProjDesc('')
     setProjDir('')
+    setProjUseWorktree(true)
     const defaultTool: AiToolId = 'antigravity'
     setProjTool(defaultTool)
     setProjModel(firstModelForTool(defaultTool))
@@ -717,6 +719,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     setProjName(project.name)
     setProjDesc(project.description ?? '')
     setProjDir(project.workspaceDir)
+    setProjUseWorktree(project.useWorktree !== false)
     setProjTool(project.defaultTool)
     setProjModel(project.defaultModel ?? firstModelForTool(project.defaultTool))
     setProjectModalOpen(true)
@@ -745,6 +748,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
           name: projName,
           description: projDesc,
           workspaceDir: projDir,
+          useWorktree: projUseWorktree,
           defaultTool: projTool,
           ...(projModel.trim() === '' ? {} : { defaultModel: projModel.trim() }),
         })
@@ -754,6 +758,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
           name: projName,
           description: projDesc,
           workspaceDir: projDir,
+          useWorktree: projUseWorktree,
           defaultTool: projTool,
           defaultModel: projModel,
         })
@@ -1087,6 +1092,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                         </span>
                         {project.defaultModel !== undefined && <span className={css.badge}>{project.defaultModel}</span>}
                         <span className={css.badge}>默认级别: {defaultEffortForTool(project.defaultTool)}</span>
+                        <span className={css.badge}>{project.useWorktree === false ? '当前分支直改' : 'Worktree 隔离'}</span>
                       </div>
                     </div>
                   )
@@ -1217,20 +1223,26 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                         <span className={css.badge}>{toolMap.get(selectedRequirement.tool)?.label ?? selectedRequirement.tool}</span>
                         {selectedRequirement.model !== undefined && <span className={css.badge}>{selectedRequirement.model}</span>}
                         {selectedRequirement.effort !== undefined && <span className={css.badge}>级别: {selectedRequirement.effort}</span>}
-                        {selectedRequirement.git !== undefined && selectedRequirement.git.mode !== 'none' && (
-                          <span
-                            className={`${css.badge} ${selectedRequirement.git.status === 'merged' ? css.gitMergedBadge : ''}`}
-                            title={selectedRequirement.git.effectiveCwd}
-                          >
-                            {selectedRequirement.git.status === 'merged'
-                              ? '✓ 已合并'
-                              : selectedRequirement.git.status === 'partial'
-                                ? '⎇ 部分已合并'
-                                : selectedRequirement.git.mode === 'multi-worktree'
-                                  ? `⎇ 多仓库隔离 (${selectedRequirement.git.repos.length})`
-                                  : `⎇ ${selectedRequirement.git.repos[0]?.branchName ?? '独立分支'}`}
-                          </span>
-                        )}
+                        {selectedRequirement.git !== undefined && selectedRequirement.git.mode !== 'none' && (() => {
+                          const gitInfo = selectedRequirement.git
+                          const isDirect = gitInfo.mode === 'direct'
+                          return (
+                            <span
+                              className={`${css.badge} ${gitInfo.status === 'merged' ? css.gitMergedBadge : ''}`}
+                              title={gitInfo.effectiveCwd}
+                            >
+                              {gitInfo.status === 'merged'
+                                ? (isDirect ? '✓ 已提交' : '✓ 已合并')
+                                : gitInfo.status === 'partial'
+                                  ? (isDirect ? '⎇ 部分已提交' : '⎇ 部分已合并')
+                                  : isDirect
+                                    ? `⎇ ${gitInfo.repos[0]?.branchName ?? '当前分支'}（当前分支）`
+                                    : gitInfo.mode === 'multi-worktree'
+                                      ? `⎇ 多仓库隔离 (${gitInfo.repos.length})`
+                                      : `⎇ ${gitInfo.repos[0]?.branchName ?? '独立分支'}`}
+                            </span>
+                          )
+                        })()}
                         {selectedRequirement.git?.mode === 'none' && (
                           <span className={css.badge} title={selectedRequirement.git.reason ?? '非 Git 仓库'}>
                             非 Git 目录
@@ -1242,11 +1254,18 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                       {selectedRequirement.git !== undefined && selectedRequirement.git.mode !== 'none' && (() => {
                         const isMerged = selectedRequirement.git.status === 'merged'
                         const isRunning = selectedRequirement.status === 'running'
-                        const gitTooltip = isMerged
-                          ? '查看合并记录'
-                          : isRunning
-                            ? '查看 Git 变更 / 合并（执行中暂不可用）'
-                            : '查看 Git 变更 / 合并'
+                        const isDirect = selectedRequirement.git.mode === 'direct'
+                        const gitTooltip = isDirect
+                          ? (isMerged
+                            ? '查看提交记录'
+                            : isRunning
+                              ? '查看变更 / 提交（执行中暂不可用）'
+                              : '查看变更 / 提交到当前分支')
+                          : (isMerged
+                            ? '查看合并记录'
+                            : isRunning
+                              ? '查看 Git 变更 / 合并（执行中暂不可用）'
+                              : '查看 Git 变更 / 合并')
                         return (
                           <span className={css.iconTooltipWrap} data-tooltip={gitTooltip}>
                             <button
@@ -1457,7 +1476,9 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   <div style={{ padding: '10px 20px 14px', borderTop: '1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.16))' }}>
                     {selectedRequirement.git?.status === 'merged' && (
                       <div className={css.gitMergedNoticeBar}>
-                        该需求已合并至主分支；可继续发送内容修改需求，立即执行时会自动从主分支创建新的独立工作区。
+                        {selectedRequirement.git.mode === 'direct'
+                          ? '该需求已在当前分支提交；可继续发送内容修改需求，立即执行时会继续在当前分支修改。'
+                          : '该需求已合并至主分支；可继续发送内容修改需求，立即执行时会自动从主分支创建新的独立工作区。'}
                       </div>
                     )}
                     {(selectedRequirement.pendingMessages?.length ?? 0) > 0 && (
@@ -1538,6 +1559,23 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   选择目录
                 </button>
               </div>
+            </div>
+
+            <div className={css.field}>
+              <label className={css.checkboxRow} htmlFor="xwork-proj-worktree">
+                <input
+                  id="xwork-proj-worktree"
+                  type="checkbox"
+                  checked={projUseWorktree}
+                  onChange={(e) => { setProjUseWorktree(e.target.checked) }}
+                />
+                <span className={css.checkboxText}>
+                  <span className={css.checkboxTitle}>启用 Git Worktree 隔离</span>
+                  <span className={css.fieldHint}>
+                    开启：每个需求在独立 Worktree 和分支中修改，审核后合并到当前分支。关闭：直接在工作区当前分支修改，提交时直接提交到当前分支。
+                  </span>
+                </span>
+              </label>
             </div>
 
             <div className={css.field}>

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -157,6 +157,70 @@ describe('XworkGitManager', () => {
     const secondMerge = await manager.mergeRequirement(project, reopened)
     expect(secondMerge.ok).toBe(true)
     expect(secondMerge.requirement?.git?.status).toBe('merged')
+    expect(await readFile(join(repoDir, 'src/app.ts'), 'utf8')).toBe('export const a = 3\n')
+  })
+
+  it('edits and commits directly on the workspace current branch when worktree is disabled', async () => {
+    const { root, store, manager } = await makeSandbox()
+    const repoDir = join(root, 'direct-repo')
+    await initRepo(repoDir, { 'src/app.ts': 'export const a = 1\n' })
+
+    const project = await store.createProject({
+      name: 'DirectRepo',
+      workspaceDir: repoDir,
+      defaultTool: 'antigravity',
+      useWorktree: false,
+    })
+    expect(project.useWorktree).toBe(false)
+
+    const reqId = 'ffffffff-0000-0000-0000-000000000001'
+    const gitInfo = await manager.createRequirementWorktree(project, reqId)
+    expect(gitInfo.mode).toBe('direct')
+    expect(gitInfo.effectiveCwd).toBe(repoDir)
+    expect(gitInfo.repos[0]?.worktreePath).toBe(await realpath(repoDir))
+    expect(gitInfo.repos[0]?.branchName).toBe('main')
+    expect(gitInfo.repos[0]?.baseBranch).toBe('main')
+    expect(await exists(join(store.getWorktreeDir(project.id, reqId)))).toBe(false)
+
+    const req = await store.createRequirement(project.id, {
+      id: reqId,
+      title: 'Direct change',
+      tool: 'antigravity',
+      git: gitInfo,
+    })
+
+    await writeFile(join(repoDir, 'src/app.ts'), 'export const a = 2\n', 'utf8')
+    await writeFile(join(repoDir, 'src/new-file.ts'), 'export const created = true\n', 'utf8')
+
+    const diff = await manager.getRequirementDiff(req)
+    expect(diff.mode).toBe('direct')
+    expect(diff.totalReposWithChanges).toBe(1)
+    expect(diff.totalFiles).toBe(2)
+    expect(diff.repos[0]?.mainRepoDirty).toBe(false)
+
+    const beforeHead = await git(repoDir, ['rev-parse', 'HEAD'])
+    const committed = await manager.mergeRequirement(project, req, { commitMessage: 'feat: direct change' })
+    expect(committed.ok).toBe(true)
+    expect(committed.requirement?.git?.status).toBe('merged')
+    expect(await git(repoDir, ['status', '--porcelain'])).toBe('')
+    expect(await git(repoDir, ['log', '-1', '--pretty=%s'])).toBe('feat: direct change')
+    expect(await git(repoDir, ['rev-parse', 'HEAD'])).not.toBe(beforeHead)
+    expect((await git(repoDir, ['rev-list', '--parents', '-n', '1', 'HEAD'])).split(' ')).toHaveLength(2)
+    expect(await git(repoDir, ['branch', '--show-current'])).toBe('main')
+    expect(await exists(join(store.getWorktreeDir(project.id, reqId)))).toBe(false)
+
+    const reopened = await manager.ensureRequirementWorktree(project, committed.requirement!)
+    expect(reopened.git?.mode).toBe('direct')
+    expect(reopened.git?.status).toBe('active')
+    expect(reopened.git?.effectiveCwd).toBe(repoDir)
+    expect(reopened.git?.repos[0]?.status).toBe('active')
+
+    await writeFile(join(repoDir, 'src/app.ts'), 'export const a = 3\n', 'utf8')
+    const second = await manager.mergeRequirement(project, reopened, { commitMessage: 'feat: second direct change' })
+    expect(second.ok).toBe(true)
+    expect(await readFile(join(repoDir, 'src/app.ts'), 'utf8')).toBe('export const a = 3\n')
+
+    await manager.cleanupRequirementWorktree(second.requirement!)
     expect(await readFile(join(repoDir, 'src/app.ts'), 'utf8')).toBe('export const a = 3\n')
   })
 

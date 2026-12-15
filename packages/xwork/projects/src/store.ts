@@ -63,6 +63,12 @@ function normalizeOptionalText(value: string | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined
 }
 
+function normalizeUseWorktree(value: boolean | undefined, fallback: boolean): boolean {
+  if (value === undefined) return fallback
+  if (typeof value !== 'boolean') throw new Error('useWorktree must be a boolean')
+  return value
+}
+
 export class XworkStore {
   readonly dataDir: string
   readonly projectsFile: string
@@ -123,6 +129,7 @@ export class XworkStore {
         name,
         ...(description === undefined ? {} : { description }),
         workspaceDir: resolve(workspaceDir),
+        useWorktree: normalizeUseWorktree(input.useWorktree, true),
         defaultTool: assertValidTool(input.defaultTool),
         ...(defaultModel === undefined ? {} : { defaultModel }),
         ...(defaultEffort === undefined ? {} : { defaultEffort }),
@@ -158,6 +165,7 @@ export class XworkStore {
         name,
         ...(description === undefined ? {} : { description }),
         workspaceDir,
+        useWorktree: normalizeUseWorktree(input.useWorktree, current.useWorktree ?? true),
         defaultTool: input.defaultTool === undefined ? current.defaultTool : assertValidTool(input.defaultTool),
         ...(defaultModel === undefined ? {} : { defaultModel }),
         ...(defaultEffort === undefined ? {} : { defaultEffort }),

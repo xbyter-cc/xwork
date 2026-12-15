@@ -269,6 +269,10 @@ export class XworkGitManager {
       }
     }
 
+    if (project.useWorktree === false) {
+      return this.createDirectRequirementGit(project, discovered.repos)
+    }
+
     const shortId = requirementId.replace(/[^a-zA-Z0-9]/gu, '').slice(0, 8).toLowerCase() || 'req'
     const baseBranchSlug = `xwork/req-${shortId}`
     const rootWorktreeDir = this.store.getWorktreeDir(project.id, requirementId)
@@ -379,6 +383,47 @@ export class XworkGitManager {
     }
   }
 
+  private async createDirectRequirementGit(
+    project: ProjectRecord,
+    repos: readonly DiscoveredRepo[],
+  ): Promise<RequirementGitInfo> {
+    try {
+      const directRepos: RequirementGitRepo[] = []
+      for (const repo of repos) {
+        const baseBranch = await getCurrentBranchOrSha(repo.repoRoot)
+        const baseCommitRes = await runGit(repo.repoRoot, ['rev-parse', 'HEAD'])
+        if (!baseCommitRes.ok) {
+          throw new Error(`读取仓库 ${repo.name} 当前提交失败: ${baseCommitRes.stderr.trim()}`)
+        }
+        directRepos.push({
+          id: repo.id,
+          name: repo.name,
+          relPath: repo.relPath,
+          repoRoot: repo.repoRoot,
+          worktreePath: repo.repoRoot,
+          baseBranch,
+          baseCommit: baseCommitRes.stdout.trim(),
+          branchName: baseBranch,
+          status: 'active',
+        })
+      }
+      return {
+        mode: 'direct',
+        status: 'active',
+        effectiveCwd: project.workspaceDir,
+        repos: directRepos,
+      }
+    } catch (error: unknown) {
+      return {
+        mode: 'none',
+        status: 'none',
+        reason: error instanceof Error ? error.message : String(error),
+        effectiveCwd: project.workspaceDir,
+        repos: [],
+      }
+    }
+  }
+
   private async removeSingleWorktree(repo: RequirementGitRepo, forceDeleteBranch: boolean): Promise<void> {
     await runGit(repo.repoRoot, ['worktree', 'remove', '--force', repo.worktreePath])
     await runGit(repo.repoRoot, ['worktree', 'prune'])
@@ -386,7 +431,7 @@ export class XworkGitManager {
     await runGit(repo.repoRoot, ['branch', forceDeleteBranch ? '-D' : '-d', repo.branchName])
   }
 
-  private async inspectSingleRepoDiff(repo: RequirementGitRepo): Promise<GitRepoDiffSummary> {
+  private async inspectSingleRepoDiff(repo: RequirementGitRepo, direct = false): Promise<GitRepoDiffSummary> {
     if (repo.status !== 'active') {
       return {
         repoId: repo.id,
@@ -412,8 +457,8 @@ export class XworkGitManager {
       getCurrentBranchOrSha(repo.repoRoot),
       runGit(repo.repoRoot, ['status', '--porcelain']),
     ])
-    const mainRepoDirtyFiles = mainStatusRes.ok ? parsePorcelainPaths(mainStatusRes.stdout) : []
-    const mainRepoDirty = mainRepoDirtyFiles.length > 0
+    const mainRepoDirtyFiles = direct || !mainStatusRes.ok ? [] : parsePorcelainPaths(mainStatusRes.stdout)
+    const mainRepoDirty = !direct && mainRepoDirtyFiles.length > 0
 
     if (!(await isDirectory(repo.worktreePath))) {
       return {
@@ -586,7 +631,8 @@ export class XworkGitManager {
       }
     }
 
-    const repoSummaries = await Promise.all(git.repos.map(repo => this.inspectSingleRepoDiff(repo)))
+    const direct = git.mode === 'direct'
+    const repoSummaries = await Promise.all(git.repos.map(repo => this.inspectSingleRepoDiff(repo, direct)))
     const activeWithChanges = repoSummaries.filter(r => r.status === 'active' && r.hasChanges)
     return {
       requirementId: requirement.id,
@@ -641,6 +687,10 @@ export class XworkGitManager {
         message: '该需求已全部合并完成',
         outcomes: [],
       }
+    }
+
+    if (git.mode === 'direct') {
+      return this.commitDirectRequirement(project, requirement, options)
     }
 
     const activeRepos = git.repos.filter(r => r.status === 'active')
@@ -884,6 +934,190 @@ export class XworkGitManager {
     }
   }
 
+  private async commitDirectRequirement(
+    project: ProjectRecord,
+    requirement: RequirementRecord,
+    options?: {
+      readonly repoIds?: readonly string[]
+      readonly commitMessage?: string
+    },
+  ): Promise<GitMergeResult> {
+    const git = requirement.git
+    if (git === undefined || git.mode !== 'direct') {
+      return {
+        ok: false,
+        message: '当前需求未启用当前分支直接提交',
+        outcomes: [],
+      }
+    }
+
+    const activeRepos = git.repos.filter(r => r.status === 'active')
+    const requestedSet = options?.repoIds !== undefined && options.repoIds.length > 0
+      ? new Set(options.repoIds)
+      : undefined
+
+    const targetRepos: RequirementGitRepo[] = []
+    for (const repo of activeRepos) {
+      if (requestedSet !== undefined) {
+        if (requestedSet.has(repo.id)) targetRepos.push(repo)
+      } else if (await this.repoHasPendingChanges(repo)) {
+        targetRepos.push(repo)
+      }
+    }
+
+    if (targetRepos.length === 0) {
+      return {
+        ok: false,
+        message: '当前没有可提交的代码变更',
+        outcomes: [],
+      }
+    }
+
+    const commitMsg = options?.commitMessage?.trim() || `feat: ${requirement.title}`
+    const outcomes: GitRepoMergeOutcome[] = []
+    const repoMap = new Map<string, RequirementGitRepo>(git.repos.map(r => [r.id, r]))
+
+    for (const repo of targetRepos) {
+      if (!(await isDirectory(repo.worktreePath))) {
+        outcomes.push({
+          repoId: repo.id,
+          repoName: repo.name,
+          ok: false,
+          errorCode: 'GIT_ERROR',
+          message: `工作区目录不存在: ${repo.worktreePath}`,
+        })
+        continue
+      }
+
+      const diffBeforeCommit = await this.inspectSingleRepoDiff(repo, true)
+      const statusRes = await runGit(repo.worktreePath, ['status', '--porcelain'])
+      if (!statusRes.ok) {
+        outcomes.push({
+          repoId: repo.id,
+          repoName: repo.name,
+          ok: false,
+          errorCode: 'GIT_ERROR',
+          message: `读取工作区状态失败: ${stripAnsi(statusRes.stderr || statusRes.stdout)}`,
+        })
+        continue
+      }
+
+      let committed = false
+      if (statusRes.stdout.trim() !== '') {
+        const addRes = await runGit(repo.worktreePath, ['add', '-A'])
+        if (!addRes.ok) {
+          outcomes.push({
+            repoId: repo.id,
+            repoName: repo.name,
+            ok: false,
+            errorCode: 'GIT_ERROR',
+            message: `暂存当前分支改动失败: ${stripAnsi(addRes.stderr || addRes.stdout)}`,
+          })
+          continue
+        }
+        let commitRes = await runGit(repo.worktreePath, ['commit', '--no-verify', '-m', commitMsg])
+        if (!commitRes.ok && /user\.name|user\.email|tell me who you are/iu.test(commitRes.stderr)) {
+          commitRes = await runGit(repo.worktreePath, [
+            '-c', 'user.name=xwork',
+            '-c', 'user.email=xwork@local',
+            'commit', '--no-verify', '-m', commitMsg,
+          ])
+        }
+        if (!commitRes.ok) {
+          outcomes.push({
+            repoId: repo.id,
+            repoName: repo.name,
+            ok: false,
+            errorCode: 'GIT_ERROR',
+            message: `在当前分支提交失败: ${stripAnsi(commitRes.stderr || commitRes.stdout)}`,
+          })
+          continue
+        }
+        committed = true
+      }
+
+      const aheadRes = await runGit(repo.worktreePath, ['rev-list', '--count', `${repo.baseCommit}..HEAD`])
+      const commitsAhead = aheadRes.ok ? Number.parseInt(aheadRes.stdout.trim(), 10) || 0 : 0
+      if (!committed && commitsAhead === 0) {
+        outcomes.push({
+          repoId: repo.id,
+          repoName: repo.name,
+          ok: true,
+          skipped: true,
+          errorCode: 'NO_CHANGES',
+          message: `仓库 ${repo.name} 无代码变更，已跳过`,
+        })
+        continue
+      }
+
+      const currentBranch = await getCurrentBranchOrSha(repo.worktreePath)
+      const shaRes = await runGit(repo.worktreePath, ['rev-parse', 'HEAD'])
+      const commitSha = shaRes.ok ? shaRes.stdout.trim() : ''
+      const committedAt = new Date().toISOString()
+
+      repoMap.set(repo.id, {
+        ...repo,
+        branchName: currentBranch,
+        baseBranch: currentBranch,
+        status: 'merged',
+        ...(commitSha === '' ? {} : { mergeCommitSha: commitSha }),
+        mergedAt: committedAt,
+        mergedStats: {
+          filesChanged: diffBeforeCommit.totalFiles,
+          insertions: diffBeforeCommit.totalInsertions,
+          deletions: diffBeforeCommit.totalDeletions,
+        },
+      })
+
+      outcomes.push({
+        repoId: repo.id,
+        repoName: repo.name,
+        ok: true,
+        ...(commitSha === '' ? {} : { mergedCommitSha: commitSha }),
+        message: `已在当前分支 ${currentBranch} 提交 (${commitSha.slice(0, 7)})`,
+      })
+    }
+
+    const nextRepos = Array.from(repoMap.values())
+    const committedCount = outcomes.filter(o => o.ok && !o.skipped).length
+    const failedCount = outcomes.filter(o => !o.ok).length
+    const allOutcomesOk = failedCount === 0
+    let hasRemainingDirtyActive = false
+    for (const repo of nextRepos) {
+      if (repo.status === 'active' && await this.repoHasPendingChanges(repo)) {
+        hasRemainingDirtyActive = true
+        break
+      }
+    }
+
+    const nextOverallStatus: RequirementGitStatus = committedCount > 0
+      ? (hasRemainingDirtyActive || !allOutcomesOk ? 'partial' : 'merged')
+      : 'active'
+    const nextGit: RequirementGitInfo = {
+      ...git,
+      status: nextOverallStatus,
+      repos: nextRepos,
+    }
+
+    const updatedRequirement = await this.store.updateRequirement(project.id, requirement.id, current => ({
+      ...current,
+      git: nextGit,
+    }))
+
+    const summaryMessage = allOutcomesOk
+      ? (nextOverallStatus === 'merged'
+        ? `已在当前分支完成提交（${committedCount} 个仓库）`
+        : `已在当前分支提交 ${committedCount} 个仓库，其余有改动的仓库可继续提交`)
+      : (outcomes.find(o => !o.ok)?.message ?? '提交失败')
+
+    return {
+      ok: allOutcomesOk,
+      message: summaryMessage,
+      outcomes,
+      ...(updatedRequirement === undefined ? {} : { requirement: updatedRequirement }),
+    }
+  }
+
   /**
    * Ensure the requirement has a live isolated worktree before running a new turn.
    * When a requirement was merged (or cleaned) its temporary worktree and branch were removed,
@@ -920,7 +1154,7 @@ export class XworkGitManager {
 
   async cleanupRequirementWorktree(requirement: RequirementRecord): Promise<void> {
     const git = requirement.git
-    if (git === undefined || git.mode === 'none') return
+    if (git === undefined || git.mode === 'none' || git.mode === 'direct') return
     for (const repo of git.repos) {
       if (repo.status === 'active') {
         await this.removeSingleWorktree(repo, true).catch(() => undefined)

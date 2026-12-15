@@ -27,7 +27,7 @@ export interface RequirementGitRepo {
 }
 
 export interface RequirementGitInfo {
-  readonly mode: 'worktree' | 'multi-worktree' | 'none'
+  readonly mode: 'worktree' | 'multi-worktree' | 'direct' | 'none'
   readonly status: RequirementGitStatus
   readonly reason?: string
   readonly rootWorktreeDir?: string
@@ -67,7 +67,7 @@ export interface GitRepoDiffSummary {
 
 export interface GitDiffSummary {
   readonly requirementId: string
-  readonly mode: 'worktree' | 'multi-worktree' | 'none'
+  readonly mode: 'worktree' | 'multi-worktree' | 'direct' | 'none'
   readonly status: RequirementGitStatus
   readonly totalReposWithChanges: number
   readonly totalFiles: number
@@ -118,6 +118,7 @@ export interface ProjectRecord {
   readonly name: string
   readonly description?: string
   readonly workspaceDir: string
+  readonly useWorktree?: boolean
   readonly defaultTool: AiToolId
   readonly defaultModel?: string
   readonly defaultEffort?: EffortLevel
@@ -272,6 +273,7 @@ export async function createProject(input: {
   name: string
   description?: string
   workspaceDir: string
+  useWorktree?: boolean
   defaultTool: AiToolId
   defaultModel?: string
   defaultEffort?: EffortLevel
@@ -289,6 +291,7 @@ export async function updateProject(
     name: string
     description: string
     workspaceDir: string
+    useWorktree: boolean
     defaultTool: AiToolId
     defaultModel: string
     defaultEffort: EffortLevel

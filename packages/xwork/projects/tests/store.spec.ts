@@ -26,10 +26,15 @@ describe('XworkStore', () => {
     })
     expect(project.name).toBe('Demo Repo')
     expect(project.defaultTool).toBe('codex')
+    expect(project.useWorktree).toBe(true)
 
     const updated = await store.updateProject(project.id, { defaultTool: 'claude', defaultEffort: 'medium' })
     expect(updated?.defaultTool).toBe('claude')
     expect(updated?.defaultEffort).toBe('medium')
+    expect(updated?.useWorktree).toBe(true)
+
+    const toggledWorktree = await store.updateProject(project.id, { useWorktree: false })
+    expect(toggledWorktree?.useWorktree).toBe(false)
 
     const requirement = await store.createRequirement(project.id, {
       title: 'Add README badge',

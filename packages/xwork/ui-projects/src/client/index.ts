@@ -23,6 +23,35 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 
 export const inject = ['slots', 'layout', 'shortcuts', 'sessions', 'uiWorkspace']
 
+const ACTIVE_PANEL_STORAGE_KEY = 'xwork:active-panel'
+
+type XworkPanelId = typeof XWORK_PROJECTS_PANEL_ID | typeof XWORK_SETTINGS_PANEL_ID
+
+function isXworkPanelId(id: string | null): id is XworkPanelId {
+  return id === XWORK_PROJECTS_PANEL_ID || id === XWORK_SETTINGS_PANEL_ID
+}
+
+function loadStoredActivePanel(): XworkPanelId | null {
+  try {
+    const raw = globalThis.sessionStorage.getItem(ACTIVE_PANEL_STORAGE_KEY)
+    return raw !== null && isXworkPanelId(raw) ? raw : null
+  } catch {
+    return null
+  }
+}
+
+function saveStoredActivePanel(id: string | null): void {
+  try {
+    if (isXworkPanelId(id)) {
+      globalThis.sessionStorage.setItem(ACTIVE_PANEL_STORAGE_KEY, id)
+    } else {
+      globalThis.sessionStorage.removeItem(ACTIVE_PANEL_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts.
+  }
+}
+
 export function apply(ctx: ClientContext): void {
   const desktopPicker = (globalThis as typeof globalThis & {
     __DSH_DIRECTORY_PICKER__?: { pick: () => Promise<string | null> }
@@ -107,7 +136,22 @@ export function apply(ctx: ClientContext): void {
       inject: (): SettingsPanelInjected => ({ openNativeDshSettings }),
     }, SettingsPanel))
 
+    // A client-plugin rebuild (for example after a requirement branch is merged and the
+    // dev watcher republishes the bundle) unregisters and re-registers these panels, which
+    // clears the layout's active panel. Restore the panel the user was looking at so a
+    // rebuilt plugin keeps them on the current requirement page instead of the home view.
+    const storedPanel = loadStoredActivePanel()
+    if (storedPanel !== null && ctx.layout.panelInfo.getSnapshot().activePanelId === null) {
+      ctx.layout.selectPanel(storedPanel as MainPanelId)
+    }
+    const disposePanelTracking = ctx.layout.panelInfo.subscribe(() => {
+      saveStoredActivePanel(ctx.layout.panelInfo.getSnapshot().activePanelId)
+    })
+
     return () => {
+      // Unsubscribe before unregistering the panels: the unregistration clears the active
+      // panel on purpose, and that transient state must not erase the user's last panel.
+      disposePanelTracking()
       disposeSettings()
       disposeProjects()
       disposeRail()

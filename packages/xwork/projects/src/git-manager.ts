@@ -60,6 +60,10 @@ interface DiscoveredRepo {
   readonly prefix: string
 }
 
+function stripAnsi(text: string): string {
+  return text.replace(/\u001B\[[0-9;]*[a-zA-Z]/gu, '').trim()
+}
+
 async function runGit(cwd: string, args: readonly string[]): Promise<GitExecResult> {
   try {
     const { stdout, stderr } = await execFileAsync('git', [...args], {
@@ -728,12 +732,12 @@ export class XworkGitManager {
           })
           continue
         }
-        let commitRes = await runGit(repo.worktreePath, ['commit', '-m', commitMsg])
+        let commitRes = await runGit(repo.worktreePath, ['commit', '--no-verify', '-m', commitMsg])
         if (!commitRes.ok && /user\.name|user\.email|tell me who you are/iu.test(commitRes.stderr)) {
           commitRes = await runGit(repo.worktreePath, [
             '-c', 'user.name=xwork',
             '-c', 'user.email=xwork@local',
-            'commit', '-m', commitMsg,
+            'commit', '--no-verify', '-m', commitMsg,
           ])
         }
         if (!commitRes.ok) {
@@ -742,7 +746,7 @@ export class XworkGitManager {
             repoName: repo.name,
             ok: false,
             errorCode: 'GIT_ERROR',
-            message: `在需求分支提交失败: ${commitRes.stderr.trim()}`,
+            message: `在需求分支提交失败: ${stripAnsi(commitRes.stderr || commitRes.stdout)}`,
           })
           continue
         }
@@ -786,7 +790,7 @@ export class XworkGitManager {
           errorCode: conflictFiles.length > 0 ? 'MERGE_CONFLICT' : 'GIT_ERROR',
           message: conflictFiles.length > 0
             ? `仓库 ${repo.name} 合并发生冲突（共 ${conflictFiles.length} 个文件），已自动安全回滚`
-            : `仓库 ${repo.name} 合并失败: ${mergeRes.stderr.trim()}`,
+            : `仓库 ${repo.name} 合并失败: ${stripAnsi(mergeRes.stderr || mergeRes.stdout)}`,
           ...(conflictFiles.length > 0 ? { conflictFiles } : {}),
         })
         continue

@@ -1000,7 +1000,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
             <div className={css.headerLeft}>
               <div>
                 <h1 className={css.title}>项目</h1>
-                <p className={css.subtitle}>配置本地项目工作区与默认 AI 工具（Antigravity / Codex / Claude / DSH Agent）</p>
+                <p className={css.subtitle}>配置本地项目工作区与默认 AI 工具（Antigravity / Codex / Claude / DSH）</p>
               </div>
             </div>
             <button type="button" className={css.primaryBtn} onClick={openCreateProjectModal}>

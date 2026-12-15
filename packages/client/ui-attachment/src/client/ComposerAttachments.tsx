@@ -3,7 +3,7 @@ import type {
   ComposerAttachment, ComposerAttachmentsProps, ComposerImageAttachment,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
-  IconCloseFillRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Tooltip,
+  IconCloseOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { AttachmentRail } from '../AttachmentRail.tsx'
 import type { AttachmentRailItem } from '../AttachmentRail.tsx'
@@ -67,8 +67,9 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
   const refusal = upload?.status === 'error' && upload.reason !== undefined
     ? uploadFailureText(upload.reason)
     : undefined
+  const isError = upload?.status === 'error'
   return (
-    <div className={css.imageItem}>
+    <div className={isError ? `${css.imageItem} ${css.imageItemFailed}` : css.imageItem}>
       {refusal !== undefined
         ? (
           <Tooltip label={refusal} side="top" delayMs={300} portal openOnClick>
@@ -77,12 +78,15 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
               className={`${css.thumbnail} ${css.thumbnailFailed} ${css.thumbnailRefused}`}
               aria-label={refusal}
             >
-              <img src={attachment.previewUrl} alt="" />
-              <span className={css.failureGlyph} aria-hidden><IconWarningOutlineRegular size={16} /></span>
+              <span className={css.thumbFrame}>
+                <img src={attachment.previewUrl} alt="" />
+                <span className={css.failureGlyph} aria-hidden><IconWarningOutlineRegular size={12} /></span>
+              </span>
+              <span className={`${css.imageName} ${css.imageNameFailed}`}>{name}</span>
             </button>
           </Tooltip>
         )
-        : upload?.status === 'error'
+        : isError
           ? (
             <Tooltip label={t('file.uploadFailed')} side="top" delayMs={300} portal>
               <button
@@ -91,8 +95,11 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
                 aria-label={t('file.retry', { name })}
                 onClick={() => { onRetry(attachment.id) }}
               >
-                <img src={attachment.previewUrl} alt="" />
-                <span className={css.failureGlyph} aria-hidden><IconRefreshOutlineRegular size={16} /></span>
+                <span className={css.thumbFrame}>
+                  <img src={attachment.previewUrl} alt="" />
+                  <span className={css.failureGlyph} aria-hidden><IconRefreshOutlineRegular size={12} /></span>
+                </span>
+                <span className={`${css.imageName} ${css.imageNameFailed}`}>{name}</span>
               </button>
             </Tooltip>
           )
@@ -104,9 +111,20 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
               aria-busy={upload?.status === 'uploading'}
               onClick={() => { onOpenPreview(attachment) }}
             >
-              <img src={attachment.previewUrl} alt={name} />
+              <span className={css.thumbFrame}>
+                <img src={attachment.previewUrl} alt={name} />
+              </span>
+              <span className={css.imageName}>{name}</span>
             </button>
           )}
+      <button
+        type="button"
+        className={css.remove}
+        aria-label={t('image.remove', { name })}
+        onClick={() => { onRemove(attachment.id) }}
+      >
+        <IconCloseOutlineRegular size={12} />
+      </button>
       {upload?.status === 'uploading' && (
         <span className={css.progressTrack} aria-hidden>
           <span
@@ -117,14 +135,6 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
           />
         </span>
       )}
-      <button
-        type="button"
-        className={css.remove}
-        aria-label={t('image.remove', { name })}
-        onClick={() => { onRemove(attachment.id) }}
-      >
-        <IconCloseFillRegular size={12} />
-      </button>
     </div>
   )
 }

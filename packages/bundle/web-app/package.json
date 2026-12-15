@@ -23,6 +23,7 @@
       "default": "./lib/startup.js"
     },
     "./cua.patch.yml": "./cua.patch.yml",
+    "./xwork.patch.yml": "./xwork.patch.yml",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./presets/*.patch.yml": "./presets/*.patch.yml",
     "./src/*": "./src/*",
@@ -37,6 +38,7 @@
     "lib/startup.js",
     "cordis.patch.yml",
     "cua.patch.yml",
+    "xwork.patch.yml",
     "presets/standard.patch.yml",
     "presets/chat.patch.yml",
     "presets/ptc.patch.yml",
@@ -54,6 +56,7 @@
       "patch": [
         "./cordis.patch.yml",
         "./cua.patch.yml",
+        "./xwork.patch.yml",
         "./presets/standard.patch.yml",
         "./presets/chat.patch.yml",
         "./presets/ptc.patch.yml",
@@ -235,7 +238,9 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
     "@deepseek-ai/dsh-client-ui-dockkit": "workspace:*",
-    "@deepseek-ai/dsh-deepseek-chat-import": "workspace:*"
+    "@deepseek-ai/dsh-deepseek-chat-import": "workspace:*",
+    "@xwork/dsh-projects": "workspace:*",
+    "@xwork/dsh-client-ui-projects": "workspace:*"
   },
   "optionalDependencies": {
     "@deepseek-ai/dsh-cua-macos": "workspace:*",

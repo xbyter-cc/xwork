@@ -5,8 +5,8 @@
 
 .rail {
   display: flex;
-  align-items: stretch;
-  gap: 10px;
+  align-items: center;
+  gap: 6px;
   overflow-x: auto;
   overflow-y: hidden;
   /* Edge arrows page the overflow; the scrollbar stays hidden (both engines). */
@@ -24,7 +24,6 @@
 
 .item {
   flex: none;
-  height: 64px;
 }
 
 .thumbnail {

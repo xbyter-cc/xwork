@@ -1,0 +1,44 @@
+{
+  "name": "@xwork/dsh-projects",
+  "description": "Multica-style multi-project and multi-AI requirement manager host plugin for dsh",
+  "version": "0.3.0-rc.2",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^1.4.0",
+    "@deepseek-ai/dsh-atomic-write": "workspace:*",
+    "@deepseek-ai/dsh-home-paths": "workspace:*",
+    "@deepseek-ai/dsh-host-webserver": "workspace:*",
+    "@earendil-works/pi-ai": "^1.10.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "cross-spawn": "^7.0.6",
+    "undici": "8.12.4",
+    "which": "^2.0.2",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@botiverse/oar": "0.67.0",
+    "@deepseek-ai/cordis": "workspace:~"
+  }
+}

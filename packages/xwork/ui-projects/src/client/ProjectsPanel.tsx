@@ -1,0 +1,1284 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
+import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import {
+  abortRequirement,
+  createProject,
+  createRequirement,
+  deleteProject,
+  deleteRequirement,
+  fetchProjects,
+  fetchRequirement,
+  fetchRequirements,
+  fetchTools,
+  runRequirementPrompt,
+  subscribeRequirementStream,
+  updateProject,
+  updateRequirementMeta,
+  uploadImageAttachment,
+  type AiToolDescriptor,
+  type AiToolId,
+  type EffortLevel,
+  type ProjectRecord,
+  type RequirementRecord,
+  type RequirementStatus,
+  type RequirementStep,
+  type UploadedAttachment,
+} from './api.ts'
+import { GitReviewModal } from './GitReviewModal.tsx'
+import { MarkdownContent } from './MarkdownContent.tsx'
+import css from './Projects.module.css'
+
+export interface ProjectsPanelInjected {
+  pickDirectory: () => Promise<string | null>
+  launchDshAgentSession: (cwd: string, prompt: string) => Promise<string>
+  openDshSession: (sessionId: string) => void
+}
+
+export type ProjectsPanelProps = PropsRuntime<'main'> & InjectFace<ProjectsPanelInjected>
+
+const EFFORT_OPTIONS: readonly { value: EffortLevel; label: string }[] = [
+  { value: 'low', label: 'Low (快速)' },
+  { value: 'medium', label: 'Medium (均衡)' },
+  { value: 'high', label: 'High (深度)' },
+  { value: 'xhigh', label: 'XHigh (极致)' },
+]
+
+function statusDotClass(status: RequirementStatus): string {
+  switch (status) {
+    case 'running': return css.statusRunning ?? ''
+    case 'completed': return css.statusCompleted ?? ''
+    case 'failed': return css.statusFailed ?? ''
+    case 'aborted': return css.statusAborted ?? ''
+    case 'idle': return css.statusIdle ?? ''
+  }
+}
+
+function statusLabel(status: RequirementStatus): string {
+  switch (status) {
+    case 'running': return '执行中'
+    case 'completed': return '已完成'
+    case 'failed': return '失败'
+    case 'aborted': return '已中止'
+    case 'idle': return '待执行'
+  }
+}
+
+function ThinkingStepsBox({
+  steps,
+  running,
+}: {
+  steps: readonly RequirementStep[]
+  running: boolean
+}) {
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const stickToBottom = useRef(true)
+
+  const handleScroll = (): void => {
+    const el = scrollRef.current
+    if (el === null) return
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    stickToBottom.current = distance < 24
+  }
+
+  const lastStep = steps[steps.length - 1]
+  const contentFingerprint = `${steps.length}:${lastStep?.status ?? ''}:${lastStep?.detail?.length ?? 0}:${lastStep?.output?.length ?? 0}`
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el === null || !stickToBottom.current) return
+    el.scrollTop = el.scrollHeight
+  }, [contentFingerprint])
+
+  return (
+    <div className={css.stepsBox}>
+      <div className={css.stepsHeader}>
+        <span>思考与执行过程 ({steps.length} 步)</span>
+        <span>{running ? '实时更新中...' : '已结束'}</span>
+      </div>
+      <div ref={scrollRef} className={css.stepsScroll} onScroll={handleScroll}>
+        {steps.map((step) => {
+          const hasDetails = step.detail !== undefined || step.output !== undefined
+          const dotClass = step.status === 'running'
+            ? (css.statusRunning ?? '')
+            : step.status === 'failed'
+              ? (css.statusFailed ?? '')
+              : (css.statusCompleted ?? '')
+          return (
+            <details key={step.id} className={css.stepItem}>
+              <summary className={css.stepSummary}>
+                <span className={css.stepCaret} aria-hidden="true">{hasDetails ? '▶' : '•'}</span>
+                <span className={`${css.statusDot} ${dotClass}`} />
+                <span className={css.stepTitle}>{step.title}</span>
+                {step.summary !== undefined && <span className={css.stepSummaryText}>{step.summary}</span>}
+                {step.durationSeconds !== undefined && (
+                  <span className={css.stepDuration}>{step.durationSeconds.toFixed(1)}s</span>
+                )}
+              </summary>
+              {hasDetails && (
+                <div className={css.stepBody}>
+                  {step.detail !== undefined && (
+                    <div>
+                      <div className={css.label} style={{ marginBottom: 4 }}>
+                        {step.kind === 'thinking' ? '思考内容' : '参数 / 详情'}
+                      </div>
+                      <pre className={css.stepCode}>{step.detail}</pre>
+                    </div>
+                  )}
+                  {step.output !== undefined && (
+                    <div>
+                      <div className={css.label} style={{ marginBottom: 4 }}>执行结果</div>
+                      <pre className={css.stepCode}>{step.output}</pre>
+                    </div>
+                  )}
+                </div>
+              )}
+            </details>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function SparkleIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path
+        d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z"
+        fill="url(#ag-sparkle-grad)"
+      />
+      <defs>
+        <linearGradient id="ag-sparkle-grad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#60a5fa" />
+          <stop offset="0.5" stopColor="#a78bfa" />
+          <stop offset="1" stopColor="#34d399" />
+        </linearGradient>
+      </defs>
+    </svg>
+  )
+}
+
+function AntigravityComposer({
+  value,
+  onChange,
+  placeholder,
+  disabled,
+  running,
+  uploading,
+  attachments,
+  onPaste,
+  onPickFiles,
+  onRemoveAttachment,
+  tools,
+  tool,
+  onToolChange,
+  model,
+  modelOptions,
+  onModelChange,
+  effort,
+  effortOptions,
+  onEffortChange,
+  onSubmit,
+  onAbort,
+  showToolSelector,
+}: {
+  value: string
+  onChange: (next: string) => void
+  placeholder: string
+  disabled: boolean
+  running?: boolean
+  uploading: boolean
+  attachments: readonly UploadedAttachment[]
+  onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => void
+  onPickFiles: (files: FileList) => void
+  onRemoveAttachment: (id: string) => void
+  tools: readonly AiToolDescriptor[]
+  tool: AiToolId
+  onToolChange?: (next: AiToolId) => void
+  model: string
+  modelOptions: readonly string[]
+  onModelChange?: (next: string) => void
+  effort: EffortLevel
+  effortOptions?: readonly { value: EffortLevel; label: string }[]
+  onEffortChange?: (next: EffortLevel) => void
+  onSubmit: () => void
+  onAbort?: () => void
+  showToolSelector?: boolean
+}) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const canSend = !disabled && !uploading && (value.trim() !== '' || attachments.length > 0)
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>): void => {
+    if (e.target.files !== null && e.target.files.length > 0) {
+      onPickFiles(e.target.files)
+    }
+    e.target.value = ''
+  }
+
+  return (
+    <div className={css.agComposer}>
+      {attachments.length > 0 && (
+        <div className={css.agThumbBar}>
+          {attachments.map(att => (
+            <div key={att.id} className={css.agThumbWrap} title={att.path}>
+              <img src={att.previewUrl} alt={att.filename} className={css.agThumbImg} />
+              <button
+                type="button"
+                className={css.agThumbRemove}
+                aria-label="移除图片"
+                onClick={() => { onRemoveAttachment(att.id) }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <textarea
+        className={css.agTextarea}
+        rows={2}
+        placeholder={uploading ? '正在保存图片...' : placeholder}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => { onChange(e.target.value) }}
+        onPaste={onPaste}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canSend) {
+            e.preventDefault()
+            onSubmit()
+          }
+        }}
+      />
+
+      <div className={css.agBottomBar}>
+        <div className={css.agBottomLeft}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            style={{ display: 'none' }}
+            onChange={handleFileChange}
+          />
+          <button
+            type="button"
+            className={css.agIconBtn}
+            title="添加图片（支持 ⌘V 粘贴）"
+            aria-label="添加图片"
+            disabled={disabled}
+            onClick={() => { fileInputRef.current?.click() }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+
+          <SparkleIcon />
+
+          {showToolSelector && onToolChange !== undefined && (
+            <select
+              aria-label="AI 工具"
+              className={css.agInlineSelect}
+              value={tool}
+              disabled={disabled}
+              onChange={(e) => { onToolChange(e.target.value as AiToolId) }}
+            >
+              {tools.map(t => (
+                <option key={t.id} value={t.id}>
+                  {t.label}{t.installed ? '' : ' (未检测)'}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            aria-label="模型"
+            className={css.agInlineSelect}
+            value={model}
+            disabled={disabled || onModelChange === undefined}
+            onChange={(e) => { onModelChange?.(e.target.value) }}
+          >
+            {modelOptions.length === 0 ? (
+              <option value="">Default</option>
+            ) : (
+              modelOptions.map(m => <option key={m} value={m}>{m}</option>)
+            )}
+          </select>
+
+          <select
+            aria-label="推理级别"
+            className={`${css.agInlineSelect} ${css.agInlineSelectMuted}`}
+            value={effort}
+            disabled={disabled || onEffortChange === undefined}
+            onChange={(e) => { onEffortChange?.(e.target.value as EffortLevel) }}
+          >
+            {(effortOptions ?? EFFORT_OPTIONS).map((opt) => {
+              const shortLabel = opt.value === 'xhigh'
+                ? 'XHigh'
+                : `${opt.value.slice(0, 1).toUpperCase()}${opt.value.slice(1)}`
+              return (
+                <option key={opt.value} value={opt.value}>{shortLabel}</option>
+              )
+            })}
+          </select>
+        </div>
+
+        <div className={css.agBottomRight}>
+          {running && onAbort !== undefined ? (
+            <button
+              type="button"
+              className={css.agStopBtn}
+              title="停止"
+              aria-label="停止"
+              onClick={onAbort}
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="2" width="8" height="8" rx="1.5" />
+              </svg>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={css.agSendBtn}
+              title="发送 (⌘+Enter)"
+              aria-label="发送"
+              disabled={!canSend}
+              onClick={onSubmit}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12h14" />
+                <path d="m13 6 6 6-6 6" />
+              </svg>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function ProjectsPanel({ pickDirectory, launchDshAgentSession, openDshSession }: ProjectsPanelProps) {
+  const [tools, setTools] = useState<AiToolDescriptor[]>([])
+  const [projects, setProjects] = useState<ProjectRecord[]>([])
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const [requirements, setRequirements] = useState<RequirementRecord[]>([])
+  const [selectedReqId, setSelectedReqId] = useState<string | null>(null)
+  const [creatingReq, setCreatingReq] = useState(false)
+  const [gitReviewOpen, setGitReviewOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  // Project create/edit modal state
+  const [projectModalOpen, setProjectModalOpen] = useState(false)
+  const [editingProject, setEditingProject] = useState<ProjectRecord | null>(null)
+  const [projName, setProjName] = useState('')
+  const [projDesc, setProjDesc] = useState('')
+  const [projDir, setProjDir] = useState('')
+  const [projTool, setProjTool] = useState<AiToolId>('codex')
+  const [projModel, setProjModel] = useState('')
+
+  // New requirement form state
+  const [reqTitle, setReqTitle] = useState('')
+  const [reqTool, setReqTool] = useState<AiToolId>('antigravity')
+  const [reqModel, setReqModel] = useState('')
+  const [reqEffort, setReqEffort] = useState<EffortLevel>('medium')
+  const [reqPrompt, setReqPrompt] = useState('')
+  const [reqAttachments, setReqAttachments] = useState<UploadedAttachment[]>([])
+  const [submitting, setSubmitting] = useState(false)
+  const reqToolTouchedRef = useRef(false)
+  const reqModelTouchedRef = useRef(false)
+  const reqEffortTouchedRef = useRef(false)
+
+  // Follow-up prompt state
+  const [followUpPrompt, setFollowUpPrompt] = useState('')
+  const [followUpAttachments, setFollowUpAttachments] = useState<UploadedAttachment[]>([])
+  const [uploadingImage, setUploadingImage] = useState(false)
+
+  const selectedProject = useMemo(
+    () => projects.find(item => item.id === selectedProjectId) ?? null,
+    [projects, selectedProjectId],
+  )
+  const selectedRequirement = useMemo(
+    () => requirements.find(item => item.id === selectedReqId) ?? null,
+    [requirements, selectedReqId],
+  )
+
+  const toolMap = useMemo(() => new Map(tools.map(t => [t.id, t])), [tools])
+
+  const loadInitial = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const [loadedTools, loadedProjects] = await Promise.all([fetchTools(), fetchProjects()])
+      setTools(loadedTools)
+      setProjects(loadedProjects)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadInitial()
+  }, [loadInitial])
+
+  const refreshTools = useCallback(async () => {
+    try {
+      const latest = await fetchTools()
+      setTools(latest)
+      return latest
+    } catch {
+      return undefined
+    }
+  }, [])
+
+  // Sync default tool, model, and effort from Settings when tools load or selected project changes in empty-requirements state
+  useEffect(() => {
+    if (selectedProject !== null && requirements.length === 0) {
+      const toolMeta = toolMap.get(selectedProject.defaultTool)
+      setReqTool(selectedProject.defaultTool)
+      setReqModel(selectedProject.defaultModel ?? toolMeta?.defaultModels[0] ?? '')
+      setReqEffort(toolMeta?.defaultEffort ?? 'medium')
+    }
+  }, [selectedProject, requirements.length, toolMap])
+
+  const buildPromptWithAttachments = (text: string, attachments: readonly UploadedAttachment[]): string => {
+    const base = text.trim()
+    if (attachments.length === 0) return base
+    const lines = attachments.map(att => `- ${att.path}`).join('\n')
+    return base === '' ? `[附带图片]\n${lines}` : `${base}\n\n[附带图片]\n${lines}`
+  }
+
+  const uploadImagesToTarget = async (files: File[], target: 'req' | 'followup'): Promise<void> => {
+    const imageFiles = files.filter(file => file.type.startsWith('image/'))
+    if (imageFiles.length === 0) return
+    setUploadingImage(true)
+    setError(null)
+    try {
+      const uploaded = await Promise.all(imageFiles.map(file => uploadImageAttachment(file)))
+      if (target === 'req') {
+        setReqAttachments(prev => [...prev, ...uploaded])
+      } else {
+        setFollowUpAttachments(prev => [...prev, ...uploaded])
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
+  const handlePasteImages = async (
+    event: ClipboardEvent<HTMLTextAreaElement>,
+    target: 'req' | 'followup',
+  ): Promise<void> => {
+    const items = event.clipboardData.items
+    const imageFiles: File[] = []
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file !== null) imageFiles.push(file)
+      }
+    }
+    if (imageFiles.length === 0) return
+    event.preventDefault()
+    await uploadImagesToTarget(imageFiles, target)
+  }
+
+  const loadRequirements = useCallback(async (projectId: string) => {
+    setError(null)
+    try {
+      const list = await fetchRequirements(projectId)
+      setRequirements(list)
+      setSelectedReqId(prev => (prev !== null && list.some(item => item.id === prev) ? prev : list[0]?.id ?? null))
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (selectedProjectId === null) {
+      setRequirements([])
+      setSelectedReqId(null)
+      setCreatingReq(false)
+      return
+    }
+    void refreshTools()
+    void loadRequirements(selectedProjectId)
+  }, [selectedProjectId, loadRequirements, refreshTools])
+
+  // Poll live requirement state/output reliably over HTTP (works on both Electron dsh-app:// and Web)
+  useEffect(() => {
+    if (selectedReqId === null) return
+    if (selectedRequirement === null || selectedRequirement.tool === 'dsh-agent') return
+
+    let disposed = false
+    const syncOnce = async (): Promise<void> => {
+      try {
+        const latest = await fetchRequirement(selectedReqId)
+        if (!disposed) {
+          setRequirements(prev => prev.map(item => (item.id === latest.id ? latest : item)))
+        }
+      } catch {
+        // Ignore transient polling failures.
+      }
+    }
+
+    if (selectedRequirement.status === 'running') {
+      void syncOnce()
+      const timer = setInterval(() => { void syncOnce() }, 300)
+      return () => {
+        disposed = true
+        clearInterval(timer)
+      }
+    }
+
+    const unsubscribe = subscribeRequirementStream(selectedReqId, (event) => {
+      if (event.requirement !== undefined) {
+        const snapshot = event.requirement
+        setRequirements(prev => prev.map(item => (item.id === snapshot.id ? snapshot : item)))
+        return
+      }
+      if (event.type === 'delta' && event.turnId !== undefined && event.text !== undefined) {
+        const { turnId, text } = event
+        setRequirements(prev => prev.map((item) => {
+          if (item.id !== event.requirementId) return item
+          return {
+            ...item,
+            turns: item.turns.map(turn => (turn.id === turnId ? { ...turn, output: turn.output + text } : turn)),
+          }
+        }))
+      }
+    })
+    return () => {
+      disposed = true
+      unsubscribe()
+    }
+  }, [selectedReqId, selectedRequirement?.tool, selectedRequirement?.status])
+
+  const firstModelForTool = useCallback(
+    (toolId: AiToolId, list?: readonly AiToolDescriptor[]): string => {
+      const meta = list !== undefined ? list.find(item => item.id === toolId) : toolMap.get(toolId)
+      return meta?.defaultModels[0] ?? ''
+    },
+    [toolMap],
+  )
+
+  const defaultEffortForTool = useCallback(
+    (toolId: AiToolId, list?: readonly AiToolDescriptor[]): EffortLevel => {
+      const meta = list !== undefined ? list.find(item => item.id === toolId) : toolMap.get(toolId)
+      return meta?.defaultEffort ?? 'medium'
+    },
+    [toolMap],
+  )
+
+  const openCreateProjectModal = (): void => {
+    void refreshTools()
+    setEditingProject(null)
+    setProjName('')
+    setProjDesc('')
+    setProjDir('')
+    const defaultTool: AiToolId = 'antigravity'
+    setProjTool(defaultTool)
+    setProjModel(firstModelForTool(defaultTool))
+    setProjectModalOpen(true)
+  }
+
+  const openEditProjectModal = (project: ProjectRecord): void => {
+    void refreshTools()
+    setEditingProject(project)
+    setProjName(project.name)
+    setProjDesc(project.description ?? '')
+    setProjDir(project.workspaceDir)
+    setProjTool(project.defaultTool)
+    setProjModel(project.defaultModel ?? firstModelForTool(project.defaultTool))
+    setProjectModalOpen(true)
+  }
+
+  const handlePickDir = async (): Promise<void> => {
+    try {
+      const picked = await pickDirectory()
+      if (picked !== null && picked.trim() !== '') {
+        setProjDir(picked)
+        if (projName.trim() === '') {
+          const folderName = picked.split(/[\\/]/u).filter(Boolean).pop()
+          if (folderName !== undefined) setProjName(folderName)
+        }
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleSaveProject = async (): Promise<void> => {
+    setError(null)
+    try {
+      if (editingProject === null) {
+        const created = await createProject({
+          name: projName,
+          description: projDesc,
+          workspaceDir: projDir,
+          defaultTool: projTool,
+          ...(projModel.trim() === '' ? {} : { defaultModel: projModel.trim() }),
+        })
+        setProjects(prev => [created, ...prev])
+      } else {
+        const updated = await updateProject(editingProject.id, {
+          name: projName,
+          description: projDesc,
+          workspaceDir: projDir,
+          defaultTool: projTool,
+          defaultModel: projModel,
+        })
+        setProjects(prev => prev.map(item => (item.id === updated.id ? updated : item)))
+      }
+      setProjectModalOpen(false)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleDeleteProject = async (project: ProjectRecord): Promise<void> => {
+    setError(null)
+    try {
+      await deleteProject(project.id)
+      setProjects(prev => prev.filter(item => item.id !== project.id))
+      if (selectedProjectId === project.id) setSelectedProjectId(null)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const openNewRequirementForm = (): void => {
+    if (selectedProject === null) return
+    const defaultTool = selectedProject.defaultTool
+    const projectModel = selectedProject.defaultModel
+    reqToolTouchedRef.current = false
+    reqModelTouchedRef.current = false
+    reqEffortTouchedRef.current = false
+    setCreatingReq(true)
+    setReqTitle('')
+    setReqTool(defaultTool)
+    setReqModel(projectModel ?? firstModelForTool(defaultTool))
+    setReqEffort(defaultEffortForTool(defaultTool))
+    setReqPrompt('')
+    setReqAttachments([])
+    void refreshTools().then((latest) => {
+      if (latest === undefined || reqToolTouchedRef.current) return
+      if (!reqModelTouchedRef.current) {
+        setReqModel(projectModel ?? firstModelForTool(defaultTool, latest))
+      }
+      if (!reqEffortTouchedRef.current) {
+        setReqEffort(defaultEffortForTool(defaultTool, latest))
+      }
+    })
+  }
+
+  const handleCreateRequirement = async (): Promise<void> => {
+    const composedPrompt = buildPromptWithAttachments(reqPrompt, reqAttachments)
+    if (selectedProject === null || composedPrompt === '') return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const title = reqTitle.trim() !== ''
+        ? reqTitle.trim()
+        : (reqPrompt.trim() !== '' ? reqPrompt.trim().slice(0, 48) : '图片需求')
+      if (reqTool === 'dsh-agent') {
+        const created = await createRequirement(selectedProject.id, {
+          title,
+          tool: 'dsh-agent',
+          ...(reqModel.trim() === '' ? {} : { model: reqModel.trim() }),
+          effort: reqEffort,
+        })
+        const sessionId = await launchDshAgentSession(created.git?.effectiveCwd ?? selectedProject.workspaceDir, composedPrompt)
+        const updated = await updateRequirementMeta(created.id, { dshSessionId: sessionId, status: 'running' })
+        setRequirements(prev => [updated, ...prev])
+        setSelectedReqId(updated.id)
+        setCreatingReq(false)
+        setReqAttachments([])
+        openDshSession(sessionId)
+      } else {
+        const created = await createRequirement(selectedProject.id, {
+          title,
+          tool: reqTool,
+          ...(reqModel.trim() === '' ? {} : { model: reqModel.trim() }),
+          effort: reqEffort,
+          initialPrompt: composedPrompt,
+        })
+        setRequirements(prev => [created, ...prev])
+        setSelectedReqId(created.id)
+        setCreatingReq(false)
+        setReqAttachments([])
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleSendFollowUp = async (): Promise<void> => {
+    const composedPrompt = buildPromptWithAttachments(followUpPrompt, followUpAttachments)
+    if (selectedRequirement === null || composedPrompt === '') return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const updated = await runRequirementPrompt(selectedRequirement.id, composedPrompt)
+      setRequirements(prev => prev.map(item => (item.id === updated.id ? updated : item)))
+      setFollowUpPrompt('')
+      setFollowUpAttachments([])
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleAbort = async (): Promise<void> => {
+    if (selectedRequirement === null) return
+    try {
+      await abortRequirement(selectedRequirement.id)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleDeleteRequirement = async (requirement: RequirementRecord): Promise<void> => {
+    try {
+      await deleteRequirement(requirement.id)
+      setRequirements((prev) => {
+        const next = prev.filter(item => item.id !== requirement.id)
+        if (selectedReqId === requirement.id) setSelectedReqId(next[0]?.id ?? null)
+        return next
+      })
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const activeToolInfo = toolMap.get(reqTool)
+  const reqModelOptions = useMemo(() => {
+    const list = activeToolInfo?.defaultModels ?? []
+    if (reqModel.trim() !== '' && !list.includes(reqModel)) return [reqModel, ...list]
+    return list
+  }, [activeToolInfo, reqModel])
+  const reqEffortOptions = useMemo(() => {
+    const supported = activeToolInfo?.efforts
+    if (supported === undefined || supported.length === 0) return EFFORT_OPTIONS
+    const filtered = EFFORT_OPTIONS.filter(opt => supported.includes(opt.value))
+    return filtered.length > 0 ? filtered : EFFORT_OPTIONS
+  }, [activeToolInfo])
+  const projToolInfo = toolMap.get(projTool)
+  const projModelOptions = useMemo(() => {
+    const list = projToolInfo?.defaultModels ?? []
+    if (projModel.trim() !== '' && !list.includes(projModel)) return [projModel, ...list]
+    return list
+  }, [projToolInfo, projModel])
+
+  const onReqPaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
+    void handlePasteImages(e, 'req')
+  }, [])
+  const onReqPickFiles = useCallback((files: FileList) => {
+    void uploadImagesToTarget(Array.from(files), 'req')
+  }, [])
+  const onReqRemoveAttachment = useCallback((id: string) => {
+    setReqAttachments(prev => prev.filter(item => item.id !== id))
+  }, [])
+  const onReqToolChange = useCallback((nextTool: AiToolId) => {
+    reqToolTouchedRef.current = true
+    reqModelTouchedRef.current = false
+    reqEffortTouchedRef.current = false
+    setReqTool(nextTool)
+    setReqModel(firstModelForTool(nextTool))
+    setReqEffort(defaultEffortForTool(nextTool))
+  }, [firstModelForTool, defaultEffortForTool])
+  const onReqModelChange = useCallback((nextModel: string) => {
+    reqModelTouchedRef.current = true
+    setReqModel(nextModel)
+  }, [])
+  const onReqEffortChange = useCallback((nextEffort: EffortLevel) => {
+    reqEffortTouchedRef.current = true
+    setReqEffort(nextEffort)
+  }, [])
+  const onReqSubmit = useCallback(() => {
+    void handleCreateRequirement()
+  }, [handleCreateRequirement])
+
+  const onFollowUpPaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
+    void handlePasteImages(e, 'followup')
+  }, [])
+  const onFollowUpPickFiles = useCallback((files: FileList) => {
+    void uploadImagesToTarget(Array.from(files), 'followup')
+  }, [])
+  const onFollowUpRemoveAttachment = useCallback((id: string) => {
+    setFollowUpAttachments(prev => prev.filter(item => item.id !== id))
+  }, [])
+  const onFollowUpSubmit = useCallback(() => {
+    void handleSendFollowUp()
+  }, [handleSendFollowUp])
+  const onFollowUpAbort = useCallback(() => {
+    void handleAbort()
+  }, [handleAbort])
+  const onCloseGitReview = useCallback(() => {
+    setGitReviewOpen(false)
+  }, [])
+  const onGitRequirementUpdated = useCallback((updated: RequirementRecord) => {
+    setRequirements(prev => prev.map(item => (item.id === updated.id ? updated : item)))
+  }, [])
+
+  return (
+    <div className={css.page}>
+      {selectedProject === null ? (
+        <>
+          <header className={css.header}>
+            <div className={css.headerLeft}>
+              <div>
+                <h1 className={css.title}>项目</h1>
+                <p className={css.subtitle}>配置本地项目工作区与默认 AI 工具（Antigravity / Codex / Claude / DSH Agent）</p>
+              </div>
+            </div>
+            <button type="button" className={css.primaryBtn} onClick={openCreateProjectModal}>
+              + 新建项目
+            </button>
+          </header>
+
+          {error !== null && <div className={css.errorBanner}>{error}</div>}
+
+          <div className={css.gridWrap}>
+            {loading ? (
+              <div className={css.emptyState}>正在加载项目与本机 AI 工具状态...</div>
+            ) : projects.length === 0 ? (
+              <div className={css.emptyState}>
+                <div>还没有配置任何项目</div>
+                <button type="button" className={css.primaryBtn} onClick={openCreateProjectModal}>
+                  创建第一个项目
+                </button>
+              </div>
+            ) : (
+              <div className={css.grid}>
+                {projects.map((project) => {
+                  const defaultToolMeta = toolMap.get(project.defaultTool)
+                  return (
+                    <div
+                      key={project.id}
+                      className={css.card}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => { setSelectedProjectId(project.id) }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') setSelectedProjectId(project.id) }}
+                    >
+                      <div className={css.cardTop}>
+                        <h2 className={css.cardTitle}>{project.name}</h2>
+                        <div style={{ display: 'flex', gap: 6 }} onClick={(e) => { e.stopPropagation() }}>
+                          <button type="button" className={css.secondaryBtn} onClick={() => { openEditProjectModal(project) }}>
+                            编辑
+                          </button>
+                          <button type="button" className={css.dangerBtn} onClick={() => { void handleDeleteProject(project) }}>
+                            删除
+                          </button>
+                        </div>
+                      </div>
+                      {project.description !== undefined && <div className={css.subtitle}>{project.description}</div>}
+                      <div className={css.cardPath}>{project.workspaceDir}</div>
+                      <div className={css.cardMeta}>
+                        <span className={css.badge}>
+                          <span className={`${css.statusDot} ${defaultToolMeta?.installed ? css.statusCompleted : css.statusAborted}`} />
+                          {defaultToolMeta?.label ?? project.defaultTool}
+                        </span>
+                        {project.defaultModel !== undefined && <span className={css.badge}>{project.defaultModel}</span>}
+                        <span className={css.badge}>默认级别: {defaultEffortForTool(project.defaultTool)}</span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <header className={css.header}>
+            <div className={css.headerLeft}>
+              <button type="button" className={css.secondaryBtn} onClick={() => { setSelectedProjectId(null) }}>
+                ← 项目列表
+              </button>
+              <div style={{ minWidth: 0 }}>
+                <h1 className={css.title}>{selectedProject.name}</h1>
+                <p className={css.subtitle}>{selectedProject.workspaceDir}</p>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className={css.secondaryBtn} onClick={() => { openEditProjectModal(selectedProject) }}>
+                项目配置
+              </button>
+              <button type="button" className={css.primaryBtn} onClick={openNewRequirementForm}>
+                + 新建需求
+              </button>
+            </div>
+          </header>
+
+          {error !== null && <div className={css.errorBanner}>{error}</div>}
+
+          <div className={css.workspace}>
+            <aside className={css.reqListPane}>
+              <div className={css.reqListHeader}>
+                <strong style={{ fontSize: 13 }}>需求列表 ({requirements.length})</strong>
+              </div>
+              <div className={css.reqList}>
+                {requirements.length === 0 ? (
+                  <div className={css.emptyState} style={{ padding: '24px 12px', fontSize: 12 }}>
+                    点击右上角「新建需求」开始工作
+                  </div>
+                ) : requirements.map(req => (
+                  <button
+                    key={req.id}
+                    type="button"
+                    className={css.reqItem}
+                    data-selected={!creatingReq && selectedReqId === req.id}
+                    onClick={() => { setCreatingReq(false); setSelectedReqId(req.id) }}
+                  >
+                    <div className={css.reqItemTitle}>{req.title}</div>
+                    <div className={css.cardMeta}>
+                      <span className={css.badge}>
+                        <span className={`${css.statusDot} ${statusDotClass(req.status)}`} />
+                        {statusLabel(req.status)}
+                      </span>
+                      <span className={css.badge}>{toolMap.get(req.tool)?.label ?? req.tool}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </aside>
+
+            <section className={css.reqDetailPane}>
+              {creatingReq || selectedRequirement === null ? (
+                <div className={css.reqDetailScroll}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <h2 style={{ margin: 0, fontSize: 16 }}>新建需求</h2>
+                    {requirements.length > 0 && (
+                      <button type="button" className={css.secondaryBtn} onClick={() => { setCreatingReq(false) }}>
+                        取消
+                      </button>
+                    )}
+                  </div>
+
+                  <div className={css.field}>
+                    <label className={css.label} htmlFor="xwork-req-title">需求标题（可选，留空自动截取提示词）</label>
+                    <input
+                      id="xwork-req-title"
+                      className={css.input}
+                      placeholder="例如：为登录模块补充单测并更新 README"
+                      value={reqTitle}
+                      onChange={(e) => { setReqTitle(e.target.value) }}
+                    />
+                  </div>
+
+                  {activeToolInfo !== undefined && !activeToolInfo.installed && (
+                    <div className={css.errorBanner} style={{ margin: 0 }}>
+                      提示：{activeToolInfo.label} 当前未检测到本地 CLI（{activeToolInfo.detail ?? '请先安装并认证'}）。
+                    </div>
+                  )}
+
+                  <AntigravityComposer
+                    value={reqPrompt}
+                    onChange={setReqPrompt}
+                    placeholder="描述你的需求...（支持 ⌘V 粘贴截图，⌘+Enter 发送）"
+                    disabled={submitting}
+                    uploading={uploadingImage}
+                    attachments={reqAttachments}
+                    onPaste={onReqPaste}
+                    onPickFiles={onReqPickFiles}
+                    onRemoveAttachment={onReqRemoveAttachment}
+                    tools={tools}
+                    tool={reqTool}
+                    showToolSelector
+                    onToolChange={onReqToolChange}
+                    model={reqModel}
+                    modelOptions={reqModelOptions}
+                    onModelChange={onReqModelChange}
+                    effort={reqEffort}
+                    effortOptions={reqEffortOptions}
+                    onEffortChange={onReqEffortChange}
+                    onSubmit={onReqSubmit}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className={css.reqDetailScroll}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                      <div>
+                        <h2 style={{ margin: 0, fontSize: 16 }}>{selectedRequirement.title}</h2>
+                        <div className={css.cardMeta} style={{ marginTop: 6 }}>
+                          <span className={css.badge}>
+                            <span className={`${css.statusDot} ${statusDotClass(selectedRequirement.status)}`} />
+                            {statusLabel(selectedRequirement.status)}
+                          </span>
+                          <span className={css.badge}>{toolMap.get(selectedRequirement.tool)?.label ?? selectedRequirement.tool}</span>
+                          {selectedRequirement.model !== undefined && <span className={css.badge}>{selectedRequirement.model}</span>}
+                          {selectedRequirement.effort !== undefined && <span className={css.badge}>级别: {selectedRequirement.effort}</span>}
+                          {selectedRequirement.git !== undefined && selectedRequirement.git.mode !== 'none' && (
+                            <span
+                              className={`${css.badge} ${selectedRequirement.git.status === 'merged' ? css.gitMergedBadge : ''}`}
+                              title={selectedRequirement.git.effectiveCwd}
+                            >
+                              {selectedRequirement.git.status === 'merged'
+                                ? '✓ 已合并'
+                                : selectedRequirement.git.status === 'partial'
+                                  ? '⎇ 部分已合并'
+                                  : selectedRequirement.git.mode === 'multi-worktree'
+                                    ? `⎇ 多仓库隔离 (${selectedRequirement.git.repos.length})`
+                                    : `⎇ ${selectedRequirement.git.repos[0]?.branchName ?? '独立分支'}`}
+                            </span>
+                          )}
+                          {selectedRequirement.git?.mode === 'none' && (
+                            <span className={css.badge} title={selectedRequirement.git.reason ?? '非 Git 仓库'}>
+                              非 Git 目录
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        {selectedRequirement.git !== undefined && selectedRequirement.git.mode !== 'none' && (
+                          <button
+                            type="button"
+                            className={selectedRequirement.git.status === 'merged' ? css.secondaryBtn : css.primaryBtn}
+                            disabled={selectedRequirement.status === 'running'}
+                            onClick={() => { setGitReviewOpen(true) }}
+                          >
+                            {selectedRequirement.git.status === 'merged' ? '查看合并记录' : '查看 Git 变更 / 合并'}
+                          </button>
+                        )}
+                        {selectedRequirement.tool === 'dsh-agent' && selectedRequirement.dshSessionId !== undefined && (
+                          <button
+                            type="button"
+                            className={css.primaryBtn}
+                            onClick={() => { openDshSession(selectedRequirement.dshSessionId ?? '') }}
+                          >
+                            在对话视图中打开
+                          </button>
+                        )}
+                        {selectedRequirement.status === 'running' && selectedRequirement.tool !== 'dsh-agent' && (
+                          <button type="button" className={css.dangerBtn} onClick={() => { void handleAbort() }}>
+                            停止执行
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={css.secondaryBtn}
+                          onClick={() => { void handleDeleteRequirement(selectedRequirement) }}
+                        >
+                          删除需求
+                        </button>
+                      </div>
+                    </div>
+
+                    {selectedRequirement.tool === 'dsh-agent' ? (
+                      <div className={css.turnCard}>
+                        <div>
+                          该需求由 <strong>DSH 内置 Agent</strong> 在目录{' '}
+                          <code>{selectedRequirement.git?.effectiveCwd ?? selectedProject.workspaceDir}</code> 中执行。
+                        </div>
+                        {selectedRequirement.dshSessionId !== undefined && (
+                          <div>
+                            <button
+                              type="button"
+                              className={css.primaryBtn}
+                              onClick={() => { openDshSession(selectedRequirement.dshSessionId ?? '') }}
+                            >
+                              前往原版对话界面查看与交互
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : selectedRequirement.turns.length === 0 ? (
+                      <div className={css.emptyState}>在下方输入提示词开始执行</div>
+                    ) : (
+                      <div className={css.chatThread}>
+                        {selectedRequirement.turns.map((turn, idx) => (
+                          <div key={turn.id} className={css.chatTurnGroup}>
+                            {/* User message: right-aligned with accent border */}
+                            <div className={css.chatRowUser}>
+                              <div className={css.chatBubbleUser}>
+                                <div className={css.chatUserMeta}>我 · 第 {idx + 1} 轮</div>
+                                <div className={css.chatUserText}>{turn.prompt}</div>
+                              </div>
+                            </div>
+
+                            {/* AI reply: left-aligned with Markdown rendering */}
+                            <div className={css.chatRowAi}>
+                              <div className={css.chatBubbleAi}>
+                                <div className={css.chatAiHeader}>
+                                  <strong className={css.chatAiName}>
+                                    {toolMap.get(selectedRequirement.tool)?.label ?? selectedRequirement.tool}
+                                  </strong>
+                                  <span className={css.badge}>
+                                    <span className={`${css.statusDot} ${statusDotClass(turn.status)}`} />
+                                    {statusLabel(turn.status)}
+                                  </span>
+                                </div>
+                                {turn.steps !== undefined && turn.steps.length > 0 && (
+                                  <ThinkingStepsBox steps={turn.steps} running={turn.status === 'running'} />
+                                )}
+                                <div className={css.chatAiBody}>
+                                  {turn.output.trim() !== '' ? (
+                                    <MarkdownContent text={turn.output} />
+                                  ) : (
+                                    <div className={css.chatAiPlaceholder}>
+                                      {turn.status === 'running' ? 'AI 正在思考与执行工具，回复将在此流式显示...' : '（无文本输出）'}
+                                    </div>
+                                  )}
+                                </div>
+                                {turn.error !== undefined && <div className={css.turnError}>{turn.error}</div>}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {selectedRequirement.tool !== 'dsh-agent' && (
+                    selectedRequirement.git?.status === 'merged' ? (
+                      <div className={css.gitMergedNoticeBar}>
+                        该需求的代码变更已合并至主分支，独立 Worktree 与临时分支已自动清理。如需继续开发，请点击右上角「+ 新建需求」。
+                      </div>
+                    ) : (
+                      <div style={{ padding: '10px 20px 14px', borderTop: '1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.16))' }}>
+                        <AntigravityComposer
+                          value={followUpPrompt}
+                          onChange={setFollowUpPrompt}
+                          placeholder="继续输入指令...（支持 ⌘V 粘贴截图，⌘+Enter 发送）"
+                          disabled={selectedRequirement.status === 'running' || submitting}
+                          running={selectedRequirement.status === 'running'}
+                          uploading={uploadingImage}
+                          attachments={followUpAttachments}
+                          onPaste={onFollowUpPaste}
+                          onPickFiles={onFollowUpPickFiles}
+                          onRemoveAttachment={onFollowUpRemoveAttachment}
+                          tools={tools}
+                          tool={selectedRequirement.tool}
+                          model={selectedRequirement.model ?? firstModelForTool(selectedRequirement.tool)}
+                          modelOptions={toolMap.get(selectedRequirement.tool)?.defaultModels ?? []}
+                          effort={selectedRequirement.effort ?? 'medium'}
+                          onSubmit={onFollowUpSubmit}
+                          onAbort={onFollowUpAbort}
+                        />
+                      </div>
+                    )
+                  )}
+                </>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+
+      {gitReviewOpen && selectedRequirement !== null && (
+        <GitReviewModal
+          requirement={selectedRequirement}
+          onClose={onCloseGitReview}
+          onRequirementUpdated={onGitRequirementUpdated}
+        />
+      )}
+
+      {projectModalOpen && (
+        <div className={css.modalBackdrop} onClick={() => { setProjectModalOpen(false) }}>
+          <div className={css.modal} onClick={(e) => { e.stopPropagation() }}>
+            <h2 style={{ margin: 0, fontSize: 16 }}>{editingProject === null ? '新建项目' : '编辑项目'}</h2>
+
+            <div className={css.field}>
+              <label className={css.label} htmlFor="xwork-proj-dir">本地工作区目录</label>
+              <div className={css.inputRow}>
+                <input
+                  id="xwork-proj-dir"
+                  className={css.input}
+                  placeholder="/Users/you/work/my-repo"
+                  value={projDir}
+                  onChange={(e) => { setProjDir(e.target.value) }}
+                />
+                <button type="button" className={css.secondaryBtn} onClick={() => { void handlePickDir() }}>
+                  选择目录
+                </button>
+              </div>
+            </div>
+
+            <div className={css.field}>
+              <label className={css.label} htmlFor="xwork-proj-name">项目名称</label>
+              <input
+                id="xwork-proj-name"
+                className={css.input}
+                placeholder="例如：my-service"
+                value={projName}
+                onChange={(e) => { setProjName(e.target.value) }}
+              />
+            </div>
+
+            <div className={css.field}>
+              <label className={css.label} htmlFor="xwork-proj-desc">项目简介（可选）</label>
+              <input
+                id="xwork-proj-desc"
+                className={css.input}
+                placeholder="简要说明仓库用途"
+                value={projDesc}
+                onChange={(e) => { setProjDesc(e.target.value) }}
+              />
+            </div>
+
+            <div className={css.formGrid} style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+              <div className={css.field}>
+                <label className={css.label} htmlFor="xwork-proj-tool">默认 AI 工具</label>
+                <select
+                  id="xwork-proj-tool"
+                  className={css.select}
+                  value={projTool}
+                  onChange={(e) => {
+                    const nextTool = e.target.value as AiToolId
+                    setProjTool(nextTool)
+                    setProjModel(firstModelForTool(nextTool))
+                  }}
+                >
+                  {tools.map(t => (
+                    <option key={t.id} value={t.id}>
+                      {t.label} {t.installed ? '✓' : '(未检测到)'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className={css.field}>
+                <label className={css.label} htmlFor="xwork-proj-model">默认模型</label>
+                <select
+                  id="xwork-proj-model"
+                  className={css.select}
+                  value={projModel}
+                  onChange={(e) => { setProjModel(e.target.value) }}
+                >
+                  {projModelOptions.length === 0 ? (
+                    <option value="">默认模型</option>
+                  ) : (
+                    projModelOptions.map(m => <option key={m} value={m}>{m}</option>)
+                  )}
+                </select>
+              </div>
+            </div>
+
+            <div className={css.modalFooter}>
+              <button type="button" className={css.secondaryBtn} onClick={() => { setProjectModalOpen(false) }}>
+                取消
+              </button>
+              <button
+                type="button"
+                className={css.primaryBtn}
+                disabled={projName.trim() === '' || projDir.trim() === ''}
+                onClick={() => { void handleSaveProject() }}
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

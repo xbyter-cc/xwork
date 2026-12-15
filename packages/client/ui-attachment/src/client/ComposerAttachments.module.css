@@ -1,42 +1,89 @@
 .rail {
   min-width: 0;
-  padding: 2px 10px 0;
-  /* The card's flex gap (12px) separates every row pair; the thumbnails sit
+  padding: 2px 12px 0;
+  /* The card's flex gap (12px) separates every row pair; the chips sit
      closer to the draft text than the other rows, so pull back 6 here. */
   margin-bottom: -6px;
 }
 
 .imageItem {
   position: relative;
-  width: 64px;
-  height: 64px;
+  display: inline-flex;
+  align-items: center;
+  max-width: 210px;
+  height: 30px;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-specific-selector);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+@media (hover: hover) {
+  .imageItem:hover {
+    border-color: var(--dsw-alias-border-l3);
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+  }
+}
+
+.imageItemFailed {
+  border-color: var(--dsw-alias-state-error-primary);
 }
 
 .thumbnail {
-  width: 64px;
-  height: 64px;
-  padding: 0;
-  overflow: hidden;
-  border: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);
-  border-radius: var(--dsw-radius-xl);
-  background: var(--dsw-alias-interactive-bg-hover);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   cursor: zoom-in;
 }
 
-.thumbnail img {
+.thumbFrame {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.thumbFrame img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
+.imageName {
+  overflow: hidden;
+  max-width: 136px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.imageNameFailed {
+  color: var(--dsw-alias-state-error-primary);
+}
+
 .thumbnailFailed {
-  border-color: var(--dsw-alias-state-error-primary);
   cursor: pointer;
 }
 
-.thumbnailFailed img {
-  opacity: 0.4;
+.thumbnailFailed .thumbFrame img {
+  opacity: 0.35;
 }
 
 .thumbnailRefused {
@@ -53,12 +100,11 @@
 
 .progressTrack {
   position: absolute;
-  right: 8px;
-  bottom: 6px;
-  left: 8px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   overflow: hidden;
   height: 2px;
-  border-radius: 1px;
   background: var(--dsw-specific-file-upload-track);
   pointer-events: none;
 }
@@ -82,42 +128,36 @@
 }
 
 .remove {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
   padding: 0;
-  border: none;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-button-contrast-fill);
-  color: var(--dsw-alias-label-primary-inverted);
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.2s ease-in-out;
-}
-
-.remove:focus-visible {
-  opacity: 1;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 @media (hover: hover) {
-  .imageItem:hover .remove {
-    opacity: 1;
+  .remove:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
   }
 }
 
-@media (hover: none), (pointer: coarse) {
-  .remove {
-    opacity: 1;
-  }
+.remove:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .imageItem,
   .remove {
     transition: none;
   }

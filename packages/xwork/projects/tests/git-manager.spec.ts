@@ -1,0 +1,235 @@
+import { execFile } from 'node:child_process'
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { afterEach, describe, expect, it } from 'vitest'
+import { XworkGitManager } from '../src/git-manager.ts'
+import { XworkStore } from '../src/store.ts'
+
+const execFileAsync = promisify(execFile)
+
+async function git(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync('git', args, {
+    cwd,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  })
+  return stdout.trim()
+}
+
+async function initRepo(dir: string, initialFiles: Record<string, string>): Promise<void> {
+  await mkdir(dir, { recursive: true })
+  await git(dir, ['init', '-b', 'main'])
+  await git(dir, ['config', 'user.name', 'Test User'])
+  await git(dir, ['config', 'user.email', 'test@example.com'])
+  for (const [rel, content] of Object.entries(initialFiles)) {
+    const abs = join(dir, rel)
+    await mkdir(join(abs, '..'), { recursive: true })
+    await writeFile(abs, content, 'utf8')
+  }
+  await git(dir, ['add', '-A'])
+  await git(dir, ['commit', '-m', 'chore: initial commit'])
+}
+
+async function exists(p: string): Promise<boolean> {
+  try {
+    await lstat(p)
+    return true
+  } catch {
+    return false
+  }
+}
+
+describe('XworkGitManager', () => {
+  const tempDirs: string[] = []
+
+  afterEach(async () => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  async function makeSandbox(): Promise<{ root: string; store: XworkStore; manager: XworkGitManager }> {
+    const root = await mkdtemp(join(tmpdir(), 'xwork-git-test-'))
+    tempDirs.push(root)
+    const store = new XworkStore(join(root, 'data'))
+    const manager = new XworkGitManager(store)
+    return { root, store, manager }
+  }
+
+  it('isolates parallel requirements in a single repo, diffs tracked + untracked files, and merges with --no-ff + cleanup', async () => {
+    const { root, store, manager } = await makeSandbox()
+    const repoDir = join(root, 'single-repo')
+    await initRepo(repoDir, { 'README.md': 'hello\n', 'src/app.ts': 'export const a = 1\n' })
+
+    const project = await store.createProject({
+      name: 'SingleRepo',
+      workspaceDir: repoDir,
+      defaultTool: 'antigravity',
+    })
+
+    const req1Id = '11111111-aaaa-bbbb-cccc-000000000001'
+    const req2Id = '22222222-aaaa-bbbb-cccc-000000000002'
+    const git1 = await manager.createRequirementWorktree(project, req1Id)
+    const git2 = await manager.createRequirementWorktree(project, req2Id)
+
+    expect(git1.mode).toBe('worktree')
+    expect(git1.repos).toHaveLength(1)
+    expect(git2.mode).toBe('worktree')
+    expect(git1.effectiveCwd).not.toBe(repoDir)
+    expect(git2.effectiveCwd).not.toBe(git1.effectiveCwd)
+
+    const req1 = await store.createRequirement(project.id, { id: req1Id, title: 'Add feature A', tool: 'antigravity', git: git1 })
+    const req2 = await store.createRequirement(project.id, { id: req2Id, title: 'Add feature B', tool: 'antigravity', git: git2 })
+
+    // Parallel edits in separate worktrees
+    await writeFile(join(git1.effectiveCwd, 'src/app.ts'), 'export const a = 2\nexport const b = 3\n', 'utf8')
+    await writeFile(join(git1.effectiveCwd, 'src/new-file.ts'), 'export const created = true\n', 'utf8')
+    await writeFile(join(git2.effectiveCwd, 'README.md'), 'hello from req2\n', 'utf8')
+
+    // Main repo stays completely clean
+    expect(await git(repoDir, ['status', '--porcelain'])).toBe('')
+
+    // Diff captures both modified and untracked files
+    const diff1 = await manager.getRequirementDiff(req1)
+    expect(diff1.totalReposWithChanges).toBe(1)
+    expect(diff1.totalFiles).toBe(2)
+    expect(diff1.repos[0]!.files.map(f => `${f.status}:${f.path}`).sort()).toEqual([
+      'modified:src/app.ts',
+      'untracked:src/new-file.ts',
+    ])
+
+    // Merge req1 with --no-ff
+    const merge1 = await manager.mergeRequirement(project, req1, { commitMessage: 'feat: feature A' })
+    expect(merge1.ok).toBe(true)
+    expect(merge1.requirement?.git?.status).toBe('merged')
+
+    // Verify 2-parent merge commit (--no-ff)
+    const parents = (await git(repoDir, ['rev-list', '--parents', '-n', '1', 'HEAD'])).split(' ')
+    expect(parents.length).toBe(3) // commit + 2 parents
+
+    // Verify files landed in main repo and worktree + branch were cleaned up
+    expect(await readFile(join(repoDir, 'src/new-file.ts'), 'utf8')).toContain('created = true')
+    expect(await exists(git1.repos[0]!.worktreePath)).toBe(false)
+    const branches = await git(repoDir, ['branch', '--list'])
+    expect(branches).not.toContain(git1.repos[0]!.branchName)
+
+    // req2 is still intact and cleanly mergeable
+    const merge2 = await manager.mergeRequirement(project, req2, { commitMessage: 'feat: feature B' })
+    expect(merge2.ok).toBe(true)
+    expect(await readFile(join(repoDir, 'README.md'), 'utf8')).toContain('hello from req2')
+  })
+
+  it('blocks merge when main repo is dirty and safely auto-aborts on merge conflict', async () => {
+    const { root, store, manager } = await makeSandbox()
+    const repoDir = join(root, 'conflict-repo')
+    await initRepo(repoDir, { 'file.txt': 'line1\n' })
+
+    const project = await store.createProject({
+      name: 'ConflictRepo',
+      workspaceDir: repoDir,
+      defaultTool: 'antigravity',
+    })
+
+    const req1Id = 'aaaaaaaa-0000-0000-0000-000000000001'
+    const req2Id = 'bbbbbbbb-0000-0000-0000-000000000002'
+    const git1 = await manager.createRequirementWorktree(project, req1Id)
+    const git2 = await manager.createRequirementWorktree(project, req2Id)
+    const req1 = await store.createRequirement(project.id, { id: req1Id, title: 'Edit A', tool: 'antigravity', git: git1 })
+    const req2 = await store.createRequirement(project.id, { id: req2Id, title: 'Edit B', tool: 'antigravity', git: git2 })
+
+    await writeFile(join(git1.effectiveCwd, 'file.txt'), 'line1-from-A\n', 'utf8')
+    await writeFile(join(git2.effectiveCwd, 'file.txt'), 'line1-from-B\n', 'utf8')
+
+    // Dirty main repo blocks merge before touching anything
+    await writeFile(join(repoDir, 'file.txt'), 'dirty-local\n', 'utf8')
+    const blocked = await manager.mergeRequirement(project, req1)
+    expect(blocked.ok).toBe(false)
+    expect(blocked.outcomes[0]?.errorCode).toBe('MAIN_REPO_DIRTY')
+    expect(blocked.outcomes[0]?.dirtyFiles).toContain('file.txt')
+
+    // Clean main repo and merge req1 successfully
+    await git(repoDir, ['checkout', '--', 'file.txt'])
+    const okMerge = await manager.mergeRequirement(project, req1)
+    expect(okMerge.ok).toBe(true)
+
+    // Now merging req2 causes conflict -> must report MERGE_CONFLICT and auto-abort leaving main clean
+    const conflictMerge = await manager.mergeRequirement(project, req2)
+    expect(conflictMerge.ok).toBe(false)
+    expect(conflictMerge.outcomes[0]?.errorCode).toBe('MERGE_CONFLICT')
+    expect(conflictMerge.outcomes[0]?.conflictFiles).toEqual(['file.txt'])
+    expect(await git(repoDir, ['status', '--porcelain'])).toBe('')
+    expect(await readFile(join(repoDir, 'file.txt'), 'utf8')).toBe('line1-from-A\n')
+  })
+
+  it('supports multi-repo composite worktrees with selective single-repo merge and auto-cleanup', async () => {
+    const { root, store, manager } = await makeSandbox()
+    const workspaceDir = join(root, 'multi-workspace')
+    await mkdir(workspaceDir, { recursive: true })
+    await writeFile(join(workspaceDir, 'README.md'), 'root docs\n', 'utf8')
+    await initRepo(join(workspaceDir, 'frontend'), { 'index.ts': 'export const ui = 1\n' })
+    await initRepo(join(workspaceDir, 'backend'), { 'server.ts': 'export const api = 1\n' })
+    await initRepo(join(workspaceDir, 'shared'), { 'types.ts': 'export type Id = string\n' })
+
+    const project = await store.createProject({
+      name: 'MultiWorkspace',
+      workspaceDir,
+      defaultTool: 'antigravity',
+    })
+
+    const reqId = 'cccccccc-0000-0000-0000-000000000001'
+    const gitInfo = await manager.createRequirementWorktree(project, reqId)
+    expect(gitInfo.mode).toBe('multi-worktree')
+    expect(gitInfo.repos.map(r => r.id)).toEqual(['backend', 'frontend', 'shared'])
+    // Top-level non-git README.md is accessible via symlink
+    expect(await readFile(join(gitInfo.effectiveCwd, 'README.md'), 'utf8')).toBe('root docs\n')
+
+    const req = await store.createRequirement(project.id, { id: reqId, title: 'Fullstack change', tool: 'antigravity', git: gitInfo })
+
+    // Edit frontend & backend, leave shared untouched
+    await writeFile(join(gitInfo.effectiveCwd, 'frontend/index.ts'), 'export const ui = 2\n', 'utf8')
+    await writeFile(join(gitInfo.effectiveCwd, 'backend/server.ts'), 'export const api = 2\n', 'utf8')
+
+    const diff = await manager.getRequirementDiff(req)
+    expect(diff.totalReposWithChanges).toBe(2)
+    expect(diff.repos.find(r => r.repoId === 'shared')?.hasChanges).toBe(false)
+
+    // Pre-flight check blocks ALL selected repos if one is dirty
+    await writeFile(join(workspaceDir, 'backend/server.ts'), 'dirty\n', 'utf8')
+    const blockedAll = await manager.mergeRequirement(project, req)
+    expect(blockedAll.ok).toBe(false)
+    expect(await readFile(join(workspaceDir, 'frontend/index.ts'), 'utf8')).toBe('export const ui = 1\n')
+    await git(join(workspaceDir, 'backend'), ['checkout', '--', 'server.ts'])
+
+    // Selective merge: merge only frontend first
+    const mergeFrontend = await manager.mergeRequirement(project, req, { repoIds: ['frontend'] })
+    expect(mergeFrontend.ok).toBe(true)
+    expect(mergeFrontend.requirement?.git?.status).toBe('partial')
+    expect(await readFile(join(workspaceDir, 'frontend/index.ts'), 'utf8')).toBe('export const ui = 2\n')
+    expect(await readFile(join(workspaceDir, 'backend/server.ts'), 'utf8')).toBe('export const api = 1\n')
+
+    // Merge remaining backend -> should auto-clean untouched shared & root composite dir
+    const mergeBackend = await manager.mergeRequirement(project, mergeFrontend.requirement!, { repoIds: ['backend'] })
+    expect(mergeBackend.ok).toBe(true)
+    expect(mergeBackend.requirement?.git?.status).toBe('merged')
+    expect(await readFile(join(workspaceDir, 'backend/server.ts'), 'utf8')).toBe('export const api = 2\n')
+    expect(await exists(gitInfo.rootWorktreeDir!)).toBe(false)
+  })
+
+  it('gracefully degrades for non-git directories', async () => {
+    const { root, store, manager } = await makeSandbox()
+    const plainDir = join(root, 'plain-folder')
+    await mkdir(plainDir, { recursive: true })
+    await writeFile(join(plainDir, 'notes.txt'), 'hello\n', 'utf8')
+
+    const project = await store.createProject({
+      name: 'Plain',
+      workspaceDir: plainDir,
+      defaultTool: 'antigravity',
+    })
+    const gitInfo = await manager.createRequirementWorktree(project, 'dddddddd-0000-0000-0000-000000000001')
+    expect(gitInfo.mode).toBe('none')
+    expect(gitInfo.effectiveCwd).toBe(plainDir)
+  })
+})

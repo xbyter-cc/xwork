@@ -297,6 +297,17 @@
   overflow: visible;
 }
 
+.railCol {
+  grid-column: 4;
+  grid-row: 1;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base));
+  border-left: 0.5px solid var(--dsw-alias-border-l3);
+}
+
 .frame[data-sidebar-drawer] {
   --dsh-frame-leading-clearance: 84px;
   overflow: clip;

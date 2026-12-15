@@ -1,0 +1,7 @@
+- insert:
+    - id: xwork-projects
+      name: '@xwork/dsh-projects'
+      disabled: false
+    - id: xwork-ui-projects
+      name: '@xwork/dsh-client-ui-projects'
+      disabled: false

@@ -75,7 +75,7 @@ function formatMonthDay(iso: string): string {
 }
 
 function ReqListToggleButton({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const label = collapsed ? '展开需求列表' : '收起需求列表'
+  const label = collapsed ? '展开开发列表' : '收起开发列表'
   return (
     <span
       className={`${css.iconTooltipWrap} ${collapsed ? css.iconTooltipWrapLeft : ''}`}
@@ -838,7 +838,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     try {
       const title = reqTitle.trim() !== ''
         ? reqTitle.trim()
-        : (reqPrompt.trim() !== '' ? reqPrompt.trim().slice(0, 48) : '图片需求')
+        : (reqPrompt.trim() !== '' ? reqPrompt.trim().slice(0, 48) : '图片开发')
       const created = await createRequirement(selectedProject.id, {
         title,
         tool: reqTool,
@@ -1153,7 +1153,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                 项目配置
               </button>
               <button type="button" className={css.primaryBtn} onClick={openNewRequirementForm}>
-                + 新建需求
+                + 新建开发
               </button>
             </div>
           </header>
@@ -1164,13 +1164,13 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
             {!reqListCollapsed && (
               <aside className={css.reqListPane}>
                 <div className={css.reqListHeader}>
-                  <strong style={{ fontSize: 13 }}>需求列表 ({requirements.length})</strong>
+                  <strong style={{ fontSize: 13 }}>开发列表 ({requirements.length})</strong>
                   <ReqListToggleButton collapsed={false} onToggle={() => { setReqListCollapsed(true) }} />
                 </div>
                 <div className={css.reqList}>
                   {requirements.length === 0 ? (
                     <div className={css.emptyState} style={{ padding: '24px 12px', fontSize: 12 }}>
-                      点击右上角「新建需求」开始工作
+                      点击右上角「新建开发」开始工作
                     </div>
                   ) : requirements.map(req => (
                     <button
@@ -1203,7 +1203,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                       {reqListCollapsed && (
                         <ReqListToggleButton collapsed onToggle={() => { setReqListCollapsed(false) }} />
                       )}
-                      <h2 style={{ margin: 0, fontSize: 16 }}>新建需求</h2>
+                      <h2 style={{ margin: 0, fontSize: 16 }}>新建开发</h2>
                     </div>
                     {requirements.length > 0 && (
                       <button type="button" className={css.secondaryBtn} onClick={() => { setCreatingReq(false) }}>
@@ -1213,7 +1213,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   </div>
 
                   <div className={css.field}>
-                    <label className={css.label} htmlFor="xwork-req-title">需求标题（可选，留空自动截取提示词）</label>
+                    <label className={css.label} htmlFor="xwork-req-title">开发标题（可选，留空自动截取提示词）</label>
                     <input
                       id="xwork-req-title"
                       className={css.input}
@@ -1232,7 +1232,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   <AntigravityComposer
                     value={reqPrompt}
                     onChange={setReqPrompt}
-                    placeholder="描述你的需求...（Enter 发送，⌘+Enter 发送并执行，Shift+Enter 换行；支持 ⌘V 粘贴截图）"
+                    placeholder="描述你的开发内容...（Enter 发送，⌘+Enter 发送并执行，Shift+Enter 换行；支持 ⌘V 粘贴截图）"
                     disabled={submitting}
                     uploading={uploadingImage}
                     attachments={reqAttachments}
@@ -1370,11 +1370,11 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                           </button>
                         </span>
                       )}
-                      <span className={css.iconTooltipWrap} data-tooltip="删除需求">
+                      <span className={css.iconTooltipWrap} data-tooltip="删除开发">
                         <button
                           type="button"
                           className={`${css.iconActionBtn} ${css.iconActionBtnDelete}`}
-                          aria-label="删除需求"
+                          aria-label="删除开发"
                           onClick={() => { void handleDeleteRequirement(selectedRequirement) }}
                         >
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1523,8 +1523,8 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                     {selectedRequirement.git?.status === 'merged' && (
                       <div className={css.gitMergedNoticeBar}>
                         {selectedRequirement.git.mode === 'direct'
-                          ? '该需求已在当前分支提交；可继续发送内容修改需求，立即执行时会继续在当前分支修改。'
-                          : '该需求已合并至主分支；可继续发送内容修改需求，立即执行时会自动从主分支创建新的独立工作区。'}
+                          ? '该开发已在当前分支提交；可继续发送内容修改该开发，立即执行时会继续在当前分支修改。'
+                          : '该开发已合并至主分支；可继续发送内容修改该开发，立即执行时会自动从主分支创建新的独立工作区。'}
                       </div>
                     )}
                     {(selectedRequirement.pendingMessages?.length ?? 0) > 0 && (
@@ -1623,7 +1623,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                 <span className={css.checkboxText}>
                   <span className={css.checkboxTitle}>启用 Git Worktree 隔离</span>
                   <span className={css.fieldHint}>
-                    开启：每个需求在独立 Worktree 和分支中修改，审核后合并到当前分支。关闭：直接在工作区当前分支修改，提交时直接提交到当前分支。
+                    开启：每项开发在独立 Worktree 和分支中修改，审核后合并到当前分支。关闭：直接在工作区当前分支修改，提交时直接提交到当前分支。
                   </span>
                 </span>
               </label>

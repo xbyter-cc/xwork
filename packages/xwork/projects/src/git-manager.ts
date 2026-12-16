@@ -670,21 +670,21 @@ export class XworkGitManager {
     if (git === undefined || git.mode === 'none' || git.repos.length === 0) {
       return {
         ok: false,
-        message: '当前需求未启用 Git Worktree 隔离，无法执行合并',
+        message: '当前开发未启用 Git Worktree 隔离，无法执行合并',
         outcomes: [],
       }
     }
     if (requirement.status === 'running') {
       return {
         ok: false,
-        message: '需求正在执行中，请等待 AI 完成后再合并',
+        message: '开发正在执行中，请等待 AI 完成后再合并',
         outcomes: [],
       }
     }
     if (git.status === 'merged') {
       return {
         ok: false,
-        message: '该需求已全部合并完成',
+        message: '该开发已全部合并完成',
         outcomes: [],
       }
     }
@@ -748,7 +748,7 @@ export class XworkGitManager {
           repoName: repo.name,
           ok: false,
           errorCode: 'BRANCH_MISMATCH',
-          message: `主仓库 ${repo.name} 当前分支为 ${currentMainBranch}，与需求目标分支 ${repo.baseBranch} 不一致`,
+          message: `主仓库 ${repo.name} 当前分支为 ${currentMainBranch}，与开发目标分支 ${repo.baseBranch} 不一致`,
         })
       }
     }
@@ -796,7 +796,7 @@ export class XworkGitManager {
             repoName: repo.name,
             ok: false,
             errorCode: 'GIT_ERROR',
-            message: `在需求分支提交失败: ${stripAnsi(commitRes.stderr || commitRes.stdout)}`,
+            message: `在开发分支提交失败: ${stripAnsi(commitRes.stderr || commitRes.stdout)}`,
           })
           continue
         }
@@ -946,7 +946,7 @@ export class XworkGitManager {
     if (git === undefined || git.mode !== 'direct') {
       return {
         ok: false,
-        message: '当前需求未启用当前分支直接提交',
+        message: '当前开发未启用当前分支直接提交',
         outcomes: [],
       }
     }
@@ -1142,7 +1142,7 @@ export class XworkGitManager {
 
     const nextGit = await this.createRequirementWorktree(project, requirement.id)
     if (nextGit.mode === 'none') {
-      throw new Error(nextGit.reason ?? '重新创建需求工作区失败')
+      throw new Error(nextGit.reason ?? '重新创建开发工作区失败')
     }
 
     const updated = await this.store.updateRequirement(project.id, requirement.id, current => ({

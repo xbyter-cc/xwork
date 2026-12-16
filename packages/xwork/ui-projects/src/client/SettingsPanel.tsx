@@ -276,7 +276,7 @@ export function SettingsPanel({ openNativeDshSettings }: SettingsPanelProps) {
 
                       <div className={css.field}>
                         <label className={css.label} htmlFor={`xwork-tool-effort-${tool.id}`}>
-                          默认推理级别（新建需求时默认使用）
+                          默认推理级别（新建开发时默认使用）
                         </label>
                         <div className={css.inputRow}>
                           <select

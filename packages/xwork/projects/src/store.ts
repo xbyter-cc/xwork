@@ -13,6 +13,7 @@ import type {
   AiToolId,
   CreateProjectInput,
   CreateRequirementInput,
+  DevTaskKind,
   EffortLevel,
   ProjectRecord,
   RequirementPendingMessage,
@@ -24,6 +25,7 @@ import type {
 
 const VALID_TOOLS = new Set<AiToolId>(['antigravity', 'codex', 'claude', 'dsh-agent'])
 const VALID_EFFORTS = new Set<EffortLevel>(['low', 'medium', 'high', 'xhigh'])
+const VALID_KINDS = new Set<DevTaskKind>(['feature', 'fix', 'test'])
 
 function resolveXworkDataDir(rootDir?: string): string {
   if (rootDir !== undefined && rootDir.trim() !== '') return resolve(rootDir)
@@ -61,6 +63,14 @@ function normalizeOptionalText(value: string | undefined): string | undefined {
   if (value === undefined) return undefined
   const trimmed = value.trim()
   return trimmed.length > 0 ? trimmed : undefined
+}
+
+function normalizeDevTaskKind(kind: string | undefined): DevTaskKind | undefined {
+  if (kind === undefined || kind.trim() === '') return undefined
+  if (!VALID_KINDS.has(kind as DevTaskKind)) {
+    throw new Error(`Unsupported dev task kind: ${kind}`)
+  }
+  return kind as DevTaskKind
 }
 
 function normalizeUseWorktree(value: boolean | undefined, fallback: boolean): boolean {
@@ -218,6 +228,9 @@ export class XworkStore {
       if (title === '') throw new Error('Requirement title is required')
 
       const now = new Date().toISOString()
+      const versionId = normalizeOptionalText(input.versionId)
+      const kind = normalizeDevTaskKind(input.kind)
+      const sourceLabel = normalizeOptionalText(input.sourceLabel)
       const model = normalizeOptionalText(input.model)
       const effort = normalizeEffort(input.effort)
       const useWorktree = input.useWorktree === undefined
@@ -227,6 +240,9 @@ export class XworkStore {
       const requirement: RequirementRecord = {
         id: normalizeOptionalText(input.id) ?? randomUUID(),
         projectId,
+        ...(versionId === undefined ? {} : { versionId }),
+        ...(kind === undefined ? {} : { kind }),
+        ...(sourceLabel === undefined ? {} : { sourceLabel }),
         title,
         tool: assertValidTool(input.tool),
         ...(model === undefined ? {} : { model }),

@@ -19,6 +19,7 @@ import {
   uploadImageAttachment,
   type AiToolDescriptor,
   type AiToolId,
+  type DevTaskKind,
   type EffortLevel,
   type ProjectRecord,
   type RequirementPendingMessage,
@@ -29,6 +30,7 @@ import {
 } from './api.ts'
 import { GitReviewModal } from './GitReviewModal.tsx'
 import { MarkdownContent } from './MarkdownContent.tsx'
+import { DEMO_REQUIREMENT_VERSIONS } from './requirementsDemo.ts'
 import { RequirementsWorkspace } from './RequirementsWorkspace.tsx'
 import css from './Projects.module.css'
 
@@ -39,6 +41,26 @@ export interface ProjectsPanelInjected {
 }
 
 export type ProjectsPanelProps = PropsRuntime<'main'> & InjectFace<ProjectsPanelInjected>
+
+function devTaskKindLabel(kind: DevTaskKind | undefined): string {
+  switch (kind) {
+    case 'fix': return '修复'
+    case 'test': return '测试'
+    case 'feature':
+    case undefined:
+      return '功能'
+  }
+}
+
+function devTaskKindClass(kind: DevTaskKind | undefined): string {
+  switch (kind) {
+    case 'fix': return css.kindFix ?? ''
+    case 'test': return css.kindTest ?? ''
+    case 'feature':
+    case undefined:
+      return css.kindFeature ?? ''
+  }
+}
 
 const EFFORT_OPTIONS: readonly { value: EffortLevel; label: string }[] = [
   { value: 'low', label: 'Low (快速)' },
@@ -180,6 +202,61 @@ const PROJECT_MODULE_ICONS: Record<ProjectModule, () => ReactElement> = {
   quality: QualityModuleIcon,
 }
 
+function ProjectSettingsIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  )
+}
+
+function ProjectHeaderActions({
+  project,
+  activeSection,
+  onSelectModule,
+  onEditProject,
+}: {
+  project: ProjectRecord
+  activeSection: ProjectSection
+  onSelectModule: (module: ProjectModule) => void
+  onEditProject: (project: ProjectRecord) => void
+}) {
+  return (
+    <div className={css.projectHeaderActions}>
+      {PROJECT_MODULES.map((mod) => {
+        const Icon = PROJECT_MODULE_ICONS[mod.id]
+        const isActive = activeSection === mod.id
+        return (
+          <span key={mod.id} className={css.iconTooltipWrap} data-tooltip={mod.title}>
+            <button
+              type="button"
+              className={`${css.iconActionBtn} ${css.projectHeaderIconBtn}`}
+              data-active={isActive}
+              aria-label={mod.title}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => { onSelectModule(mod.id) }}
+            >
+              <Icon />
+            </button>
+          </span>
+        )
+      })}
+      <span className={css.projectHeaderDivider} aria-hidden="true" />
+      <span className={css.iconTooltipWrap} data-tooltip="项目配置">
+        <button
+          type="button"
+          className={`${css.iconActionBtn} ${css.projectHeaderIconBtn}`}
+          aria-label="项目配置"
+          onClick={() => { onEditProject(project) }}
+        >
+          <ProjectSettingsIcon />
+        </button>
+      </span>
+    </div>
+  )
+}
+
 function ProjectHeaderTitle({ name, path }: { name: string; path: string }) {
   return (
     <div className={css.titleRow}>
@@ -211,9 +288,12 @@ function ProjectModuleHub({
           </span>
           <ProjectHeaderTitle name={project.name} path={project.workspaceDir} />
         </div>
-        <button type="button" className={css.secondaryBtn} onClick={() => { onEditProject(project) }}>
-          项目配置
-        </button>
+        <ProjectHeaderActions
+          project={project}
+          activeSection="home"
+          onSelectModule={onOpenModule}
+          onEditProject={onEditProject}
+        />
       </header>
 
       <div className={css.hubWrap}>
@@ -255,10 +335,14 @@ function ProjectModulePlaceholder({
   project,
   module,
   onBack,
+  onOpenModule,
+  onEditProject,
 }: {
   project: ProjectRecord
   module: ProjectModuleDescriptor
   onBack: () => void
+  onOpenModule: (module: ProjectModule) => void
+  onEditProject: (project: ProjectRecord) => void
 }) {
   const Icon = PROJECT_MODULE_ICONS[module.id]
   return (
@@ -272,6 +356,12 @@ function ProjectModulePlaceholder({
           </span>
           <ProjectHeaderTitle name={project.name} path={project.workspaceDir} />
         </div>
+        <ProjectHeaderActions
+          project={project}
+          activeSection={module.id}
+          onSelectModule={onOpenModule}
+          onEditProject={onEditProject}
+        />
       </header>
 
       <div className={css.sectionPlaceholder} data-section={module.id}>
@@ -663,6 +753,17 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
   const [creatingReq, setCreatingReq] = useState<boolean>(() => persistedViewState.creatingReq)
   const [projectSection, setProjectSection] = useState<ProjectSection>(() => persistedViewState.projectSection)
   const [reqListCollapsed, setReqListCollapsed] = useState(false)
+  const [devExpandedVersions, setDevExpandedVersions] = useState<readonly string[]>(() => [
+    ...DEMO_REQUIREMENT_VERSIONS.slice(0, 2).map(v => v.label),
+    '__unassigned__',
+  ])
+  const [devSearchModalOpen, setDevSearchModalOpen] = useState(false)
+  const [devSearchQuery, setDevSearchQuery] = useState('')
+  const [editingDevTask, setEditingDevTask] = useState<RequirementRecord | null>(null)
+  const [editDevTitle, setEditDevTitle] = useState('')
+  const [editDevVersionId, setEditDevVersionId] = useState('')
+  const [editDevKind, setEditDevKind] = useState<DevTaskKind>('feature')
+  const [deletingDevTask, setDeletingDevTask] = useState<RequirementRecord | null>(null)
   const [gitReviewOpen, setGitReviewOpen] = useState(false)
   const [loading, setLoading] = useState<boolean>(() => !persistedViewState.initialized)
   const [error, setError] = useState<string | null>(null)
@@ -679,6 +780,9 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
 
   // New requirement form state
   const [reqTitle, setReqTitle] = useState('')
+  const [reqVersionId, setReqVersionId] = useState<string>(() => DEMO_REQUIREMENT_VERSIONS[0]?.label ?? '')
+  const [reqKind, setReqKind] = useState<DevTaskKind>('feature')
+  const [reqLinkedDocId, setReqLinkedDocId] = useState<string>('')
   const [reqTool, setReqTool] = useState<AiToolId>('antigravity')
   const [reqModel, setReqModel] = useState('')
   const [reqEffort, setReqEffort] = useState<EffortLevel>('medium')
@@ -1005,7 +1109,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     }
   }
 
-  const openNewRequirementForm = (): void => {
+  const openNewRequirementForm = (presetVersionId?: string): void => {
     if (selectedProject === null) return
     const defaultTool = selectedProject.defaultTool
     const projectModel = selectedProject.defaultModel
@@ -1014,6 +1118,13 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     reqEffortTouchedRef.current = false
     setCreatingReq(true)
     setReqTitle('')
+    setReqVersionId(
+      presetVersionId === '__unassigned__'
+        ? ''
+        : (presetVersionId ?? DEMO_REQUIREMENT_VERSIONS[0]?.label ?? ''),
+    )
+    setReqKind('feature')
+    setReqLinkedDocId('')
     setReqTool(defaultTool)
     setReqModel(projectModel ?? firstModelForTool(defaultTool))
     setReqEffort(defaultEffortForTool(defaultTool))
@@ -1040,7 +1151,13 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
       const title = reqTitle.trim() !== ''
         ? reqTitle.trim()
         : (reqPrompt.trim() !== '' ? reqPrompt.trim().slice(0, 48) : '图片开发')
+      const linkedVersion = DEMO_REQUIREMENT_VERSIONS.find(v => v.label === reqVersionId)
+      const linkedDoc = linkedVersion?.documents.find(d => d.id === reqLinkedDocId)
+      const sourceLabel = linkedDoc === undefined ? undefined : `需求：${linkedDoc.title}`
       const created = await createRequirement(selectedProject.id, {
+        ...(reqVersionId.trim() === '' ? {} : { versionId: reqVersionId.trim() }),
+        kind: reqKind,
+        ...(sourceLabel === undefined ? {} : { sourceLabel }),
         title,
         tool: reqTool,
         ...(reqModel.trim() === '' ? {} : { model: reqModel.trim() }),
@@ -1049,8 +1166,13 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
         initialPrompt: composedPrompt,
       })
       setRequirements(prev => [created, ...prev])
+      const createdGroupKey = created.versionId === undefined || created.versionId.trim() === ''
+        ? '__unassigned__'
+        : created.versionId
+      setDevExpandedVersions(prev => (prev.includes(createdGroupKey) ? prev : [createdGroupKey, ...prev]))
       setSelectedReqId(created.id)
       setCreatingReq(false)
+      setReqLinkedDocId('')
       setReqUseWorktreeMode('default')
       setReqAttachments([])
       if (execute) {
@@ -1272,6 +1394,111 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     setReqListCollapsed(false)
   }, [])
 
+  const devVersionOptions = useMemo(() => {
+    const known = DEMO_REQUIREMENT_VERSIONS.map(v => v.label)
+    const extras = requirements
+      .map(req => req.versionId)
+      .filter((v): v is string => v !== undefined && v.trim() !== '' && !known.includes(v))
+    return [...known, ...new Set(extras)]
+  }, [requirements])
+
+  const devVersionGroups = useMemo(() => {
+    const groups: {
+      readonly key: string
+      readonly label: string
+      readonly items: RequirementRecord[]
+    }[] = devVersionOptions.map(ver => ({
+      key: ver,
+      label: ver,
+      items: requirements.filter(req => req.versionId === ver),
+    }))
+    const unassigned = requirements.filter(
+      req => req.versionId === undefined || req.versionId.trim() === '',
+    )
+    if (unassigned.length > 0) {
+      groups.push({
+        key: '__unassigned__',
+        label: '未归属版本',
+        items: unassigned,
+      })
+    }
+    return groups
+  }, [devVersionOptions, requirements])
+
+  const devSearchResults = useMemo(() => {
+    const q = devSearchQuery.trim().toLowerCase()
+    if (q === '') return requirements
+    return requirements.filter((req) => {
+      const haystacks = [
+        req.title,
+        req.versionId ?? '未归属版本',
+        req.sourceLabel ?? '',
+        devTaskKindLabel(req.kind),
+        statusLabel(req.status),
+        toolMap.get(req.tool)?.label ?? req.tool,
+      ]
+      return haystacks.some(text => text.toLowerCase().includes(q))
+    })
+  }, [requirements, devSearchQuery, toolMap])
+
+  useEffect(() => {
+    if (!devSearchModalOpen && editingDevTask === null && deletingDevTask === null) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setDevSearchModalOpen(false)
+        setEditingDevTask(null)
+        setDeletingDevTask(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown) }
+  }, [devSearchModalOpen, editingDevTask, deletingDevTask])
+
+  const openEditDevTaskModal = (req: RequirementRecord): void => {
+    setEditingDevTask(req)
+    setEditDevTitle(req.title)
+    setEditDevVersionId(req.versionId ?? '')
+    setEditDevKind(req.kind ?? 'feature')
+  }
+
+  const handleSelectSearchResult = (req: RequirementRecord): void => {
+    const groupKey = req.versionId === undefined || req.versionId.trim() === ''
+      ? '__unassigned__'
+      : req.versionId
+    setDevExpandedVersions(prev => (prev.includes(groupKey) ? prev : [groupKey, ...prev]))
+    setCreatingReq(false)
+    setSelectedReqId(req.id)
+    setDevSearchModalOpen(false)
+  }
+
+  const toggleDevVersionExpanded = (key: string): void => {
+    setDevExpandedVersions(prev => (
+      prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]
+    ))
+  }
+
+  const reqFormDocs = useMemo(
+    () => DEMO_REQUIREMENT_VERSIONS.find(v => v.label === reqVersionId)?.documents ?? [],
+    [reqVersionId],
+  )
+
+  const handleInjectLinkedDocContext = (): void => {
+    const doc = reqFormDocs.find(item => item.id === reqLinkedDocId)
+    if (doc === undefined) return
+    const latestRev = doc.revisions.find(r => r.rev === doc.currentRev) ?? doc.revisions[doc.revisions.length - 1]
+    const acLines = doc.acceptanceCriteria.map(ac => `- [${ac.id}] ${ac.text}`).join('\n')
+    const contextBlock = [
+      `请基于以下需求文档（${reqVersionId} / ${doc.title}）进行开发实现：`,
+      '',
+      latestRev?.markdown ?? '',
+      ...(acLines === '' ? [] : ['', '## 验收标准', acLines]),
+    ].join('\n').trim()
+    setReqPrompt(prev => (prev.trim() === '' ? contextBlock : `${prev.trim()}\n\n${contextBlock}`))
+    if (reqTitle.trim() === '') {
+      setReqTitle(doc.title)
+    }
+  }
+
   const pendingModule = projectSection === 'home' || projectSection === 'requirements' || projectSection === 'development'
     ? null
     : PROJECT_MODULES.find(item => item.id === projectSection) ?? null
@@ -1373,11 +1600,12 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
               </span>
               <ProjectHeaderTitle name={selectedProject.name} path={selectedProject.workspaceDir} />
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className={css.secondaryBtn} onClick={() => { openEditProjectModal(selectedProject) }}>
-                项目配置
-              </button>
-            </div>
+            <ProjectHeaderActions
+              project={selectedProject}
+              activeSection="requirements"
+              onSelectModule={setProjectSection}
+              onEditProject={openEditProjectModal}
+            />
           </header>
 
           <RequirementsWorkspace />
@@ -1398,11 +1626,12 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
               </span>
               <ProjectHeaderTitle name={selectedProject.name} path={selectedProject.workspaceDir} />
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className={css.secondaryBtn} onClick={() => { openEditProjectModal(selectedProject) }}>
-                项目配置
-              </button>
-            </div>
+            <ProjectHeaderActions
+              project={selectedProject}
+              activeSection="development"
+              onSelectModule={setProjectSection}
+              onEditProject={openEditProjectModal}
+            />
           </header>
 
           {error !== null && <div className={css.errorBanner}>{error}</div>}
@@ -1413,12 +1642,28 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                 <div className={css.reqListHeader}>
                   <strong className={css.reqListTitle}>开发列表 ({requirements.length})</strong>
                   <div className={css.reqListHeaderActions}>
+                    <span className={css.iconTooltipWrap} data-tooltip="搜索开发任务">
+                      <button
+                        type="button"
+                        className={css.reqListToggleBtn}
+                        aria-label="搜索开发任务"
+                        onClick={() => {
+                          setDevSearchQuery('')
+                          setDevSearchModalOpen(true)
+                        }}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <circle cx="11" cy="11" r="7" />
+                          <path d="m20 20-3.5-3.5" />
+                        </svg>
+                      </button>
+                    </span>
                     <span className={css.iconTooltipWrap} data-tooltip="新建开发">
                       <button
                         type="button"
                         className={css.reqListToggleBtn}
                         aria-label="新建开发"
-                        onClick={openNewRequirementForm}
+                        onClick={() => { openNewRequirementForm() }}
                       >
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="M12 5v14M5 12h14" />
@@ -1429,29 +1674,112 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   </div>
                 </div>
                 <div className={css.reqList}>
-                  {requirements.length === 0 ? (
-                    <div className={css.emptyState} style={{ padding: '24px 12px', fontSize: 12 }}>
-                      点击上方 + 号开始工作
-                    </div>
-                  ) : requirements.map(req => (
-                    <button
-                      key={req.id}
-                      type="button"
-                      className={css.reqItem}
-                      data-selected={!creatingReq && selectedReqId === req.id}
-                      onClick={() => { setCreatingReq(false); setSelectedReqId(req.id) }}
-                    >
-                      <div className={css.reqItemTitle}>{req.title}</div>
-                      <div className={css.cardMeta}>
-                        <span className={css.badge}>
-                          <span className={`${css.statusDot} ${statusDotClass(req.status)}`} />
-                          {statusLabel(req.status)}
-                        </span>
-                        <span className={css.badge}>{toolMap.get(req.tool)?.label ?? req.tool}</span>
-                        <span className={css.reqItemDate}>{formatMonthDay(req.createdAt)}</span>
+                  {devVersionGroups.map((group) => {
+                    const expanded = devExpandedVersions.includes(group.key)
+                    return (
+                      <div key={group.key} className={css.devVersionGroup}>
+                        <div className={css.devVersionRow}>
+                          <button
+                            type="button"
+                            className={css.devVersionToggle}
+                            aria-expanded={expanded}
+                            onClick={() => { toggleDevVersionExpanded(group.key) }}
+                          >
+                            <span className={css.devVersionChevron} data-expanded={expanded}>
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="m9 6 6 6-6 6" />
+                              </svg>
+                            </span>
+                            <span className={css.devVersionLabel}>{group.label}</span>
+                            <span className={css.devVersionCount}>{group.items.length}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={css.devVersionAddBtn}
+                            aria-label={`在 ${group.label} 下新建开发`}
+                            title={`在 ${group.label} 下新建开发`}
+                            onClick={() => { openNewRequirementForm(group.key) }}
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M12 5v14M5 12h14" />
+                            </svg>
+                          </button>
+                        </div>
+
+                        {expanded && (
+                          <div className={css.devTaskChildren}>
+                            {group.items.length === 0 ? (
+                              <div className={css.devEmptyGroupHint}>暂无开发任务</div>
+                            ) : group.items.map(req => (
+                              <div
+                                key={req.id}
+                                role="button"
+                                tabIndex={0}
+                                className={css.reqItem}
+                                data-selected={!creatingReq && selectedReqId === req.id}
+                                onClick={() => { setCreatingReq(false); setSelectedReqId(req.id) }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault()
+                                    setCreatingReq(false)
+                                    setSelectedReqId(req.id)
+                                  }
+                                }}
+                              >
+                                <div className={css.reqItemRow1}>
+                                  <span className={css.reqItemTitle} title={req.title}>{req.title}</span>
+                                  <span className={css.reqItemActions}>
+                                    <button
+                                      type="button"
+                                      className={css.reqItemActionBtn}
+                                      aria-label={`修改开发任务 ${req.title}`}
+                                      title="修改"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        openEditDevTaskModal(req)
+                                      }}
+                                    >
+                                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M12 20h9" />
+                                        <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                                      </svg>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`${css.reqItemActionBtn} ${css.reqItemActionBtnDanger}`}
+                                      aria-label={`删除开发任务 ${req.title}`}
+                                      title="删除"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        setDeletingDevTask(req)
+                                      }}
+                                    >
+                                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M3 6h18M8 6V4h8v2m-1 0v14H9V6" />
+                                      </svg>
+                                    </button>
+                                  </span>
+                                </div>
+                                <div className={css.reqItemRow2}>
+                                  <div className={css.reqItemBadges}>
+                                    <span className={`${css.kindTag} ${devTaskKindClass(req.kind)}`}>
+                                      {devTaskKindLabel(req.kind)}
+                                    </span>
+                                    <span className={css.badge}>
+                                      <span className={`${css.statusDot} ${statusDotClass(req.status)}`} />
+                                      {statusLabel(req.status)}
+                                    </span>
+                                    <span className={css.badge}>{toolMap.get(req.tool)?.label ?? req.tool}</span>
+                                  </div>
+                                  <span className={css.reqItemDate}>{formatMonthDay(req.createdAt)}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    </button>
-                  ))}
+                    )
+                  })}
                 </div>
               </aside>
             )}
@@ -1484,21 +1812,82 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                     />
                   </div>
 
-                  <div className={css.field}>
-                    <label className={css.label} htmlFor="xwork-req-worktree">Git Worktree 隔离</label>
-                    <select
-                      id="xwork-req-worktree"
-                      className={css.select}
-                      value={reqUseWorktreeMode}
-                      onChange={(e) => { setReqUseWorktreeMode(e.target.value as 'default' | 'worktree' | 'direct') }}
-                    >
-                      <option value="default">
-                        跟随项目默认（{selectedProject.useWorktree === false ? '当前分支直改' : 'Worktree 隔离'}）
-                      </option>
-                      <option value="worktree">启用 Git Worktree 隔离</option>
-                      <option value="direct">不隔离（当前分支直改）</option>
-                    </select>
+                  <div className={css.reqFormMetaGrid}>
+                    <div className={css.field}>
+                      <label className={css.label} htmlFor="xwork-req-version">归属版本</label>
+                      <select
+                        id="xwork-req-version"
+                        className={css.select}
+                        value={reqVersionId}
+                        onChange={(e) => {
+                          setReqVersionId(e.target.value)
+                          setReqLinkedDocId('')
+                        }}
+                      >
+                        <option value="">不指定版本</option>
+                        {devVersionOptions.map(ver => (
+                          <option key={ver} value={ver}>{ver}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className={css.field}>
+                      <label className={css.label} htmlFor="xwork-req-kind">任务类型</label>
+                      <select
+                        id="xwork-req-kind"
+                        className={css.select}
+                        value={reqKind}
+                        onChange={(e) => { setReqKind(e.target.value as DevTaskKind) }}
+                      >
+                        <option value="feature">功能（feature）</option>
+                        <option value="fix">修复（fix）</option>
+                        <option value="test">测试（test）</option>
+                      </select>
+                    </div>
+
+                    <div className={css.field}>
+                      <label className={css.label} htmlFor="xwork-req-worktree">Git Worktree 隔离</label>
+                      <select
+                        id="xwork-req-worktree"
+                        className={css.select}
+                        value={reqUseWorktreeMode}
+                        onChange={(e) => { setReqUseWorktreeMode(e.target.value as 'default' | 'worktree' | 'direct') }}
+                      >
+                        <option value="default">
+                          跟随项目默认（{selectedProject.useWorktree === false ? '当前分支直改' : 'Worktree 隔离'}）
+                        </option>
+                        <option value="worktree">启用 Git Worktree 隔离</option>
+                        <option value="direct">不隔离（当前分支直改）</option>
+                      </select>
+                    </div>
                   </div>
+
+                  {reqFormDocs.length > 0 && (
+                    <div className={css.field}>
+                      <label className={css.label} htmlFor="xwork-req-source-doc">关联需求文档（可选）</label>
+                      <div className={css.inputRow}>
+                        <select
+                          id="xwork-req-source-doc"
+                          className={css.select}
+                          value={reqLinkedDocId}
+                          onChange={(e) => { setReqLinkedDocId(e.target.value) }}
+                        >
+                          <option value="">不关联需求文档</option>
+                          {reqFormDocs.map(doc => (
+                            <option key={doc.id} value={doc.id}>{doc.title}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className={css.secondaryBtn}
+                          disabled={reqLinkedDocId === ''}
+                          onClick={handleInjectLinkedDocContext}
+                        >
+                          注入需求与 AC
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {activeToolInfo !== undefined && !activeToolInfo.installed && (
                     <div className={css.errorBanner} style={{ margin: 0 }}>
@@ -1539,6 +1928,17 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                     <div className={css.reqDetailHeaderMain}>
                       <h2 className={css.reqDetailTitle} title={selectedRequirement.title}>{selectedRequirement.title}</h2>
                       <div className={css.reqDetailMeta}>
+                        {selectedRequirement.versionId !== undefined && (
+                          <span className={css.versionTag}>{selectedRequirement.versionId}</span>
+                        )}
+                        <span className={`${css.kindTag} ${devTaskKindClass(selectedRequirement.kind)}`}>
+                          {devTaskKindLabel(selectedRequirement.kind)}
+                        </span>
+                        {selectedRequirement.sourceLabel !== undefined && (
+                          <span className={css.badge} title={selectedRequirement.sourceLabel}>
+                            {selectedRequirement.sourceLabel}
+                          </span>
+                        )}
                         <span className={css.badge}>
                           <span className={`${css.statusDot} ${statusDotClass(selectedRequirement.status)}`} />
                           {statusLabel(selectedRequirement.status)}
@@ -1665,6 +2065,36 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                       </span>
                     </div>
                   </div>
+
+                  {selectedRequirement.status === 'idle'
+                    && selectedRequirement.turns.length === 0
+                    && (selectedRequirement.pendingMessages?.length ?? 0) > 0 && (
+                    <div className={`${css.reqBanner} ${css.manualStartBanner}`}>
+                      <span>
+                        当前任务处于「待启动」状态（{selectedRequirement.kind === 'fix' ? 'fix 任务需人工确认后启动' : '待执行队列就绪'}）。
+                      </span>
+                      <button
+                        type="button"
+                        className={css.primaryBtn}
+                        disabled={submitting}
+                        onClick={() => { void handleExecutePending() }}
+                      >
+                        开始执行
+                      </button>
+                    </div>
+                  )}
+
+                  {selectedRequirement.git?.status === 'merged' && (
+                    <div className={`${css.reqBanner} ${css.mergedGuideBanner}`}>
+                      <span>
+                        {selectedRequirement.kind === 'fix'
+                          ? '修复代码已合并：关联缺陷将进入「待验证」并等待回归用例通过后关闭。'
+                          : selectedRequirement.kind === 'test'
+                            ? '自动化测试代码已合入：下一步可在测试管理中运行验证。'
+                            : '功能代码已合并到主分支：下一步可在测试管理中执行关联用例验证。'}
+                      </span>
+                    </div>
+                  )}
 
                   <div ref={reqDetailScrollRef} className={css.reqDetailScroll}>
 
@@ -1863,8 +2293,178 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
           project={selectedProject}
           module={pendingModule}
           onBack={onBackToModuleHub}
+          onOpenModule={setProjectSection}
+          onEditProject={openEditProjectModal}
         />
       ) : null}
+
+      {editingDevTask !== null && (
+        <div className={css.modalBackdrop} onClick={() => { setEditingDevTask(null) }}>
+          <div
+            className={css.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="xwork-edit-dev-title"
+            onClick={(e) => { e.stopPropagation() }}
+          >
+            <h2 id="xwork-edit-dev-title" style={{ margin: 0, fontSize: 16 }}>修改开发任务</h2>
+
+            <div className={css.field}>
+              <label className={css.label} htmlFor="xwork-edit-dev-name">任务标题</label>
+              <input
+                id="xwork-edit-dev-name"
+                className={css.input}
+                value={editDevTitle}
+                onChange={(e) => { setEditDevTitle(e.target.value) }}
+                autoFocus
+              />
+            </div>
+
+            <div className={css.formGrid} style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+              <div className={css.field}>
+                <label className={css.label} htmlFor="xwork-edit-dev-version">归属版本</label>
+                <select
+                  id="xwork-edit-dev-version"
+                  className={css.select}
+                  value={editDevVersionId}
+                  onChange={(e) => { setEditDevVersionId(e.target.value) }}
+                >
+                  <option value="">未归属版本</option>
+                  {devVersionOptions.map(ver => (
+                    <option key={ver} value={ver}>{ver}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className={css.field}>
+                <label className={css.label} htmlFor="xwork-edit-dev-kind">任务类型</label>
+                <select
+                  id="xwork-edit-dev-kind"
+                  className={css.select}
+                  value={editDevKind}
+                  onChange={(e) => { setEditDevKind(e.target.value as DevTaskKind) }}
+                >
+                  <option value="feature">功能（feature）</option>
+                  <option value="fix">修复（fix）</option>
+                  <option value="test">测试（test）</option>
+                </select>
+              </div>
+            </div>
+
+            <div className={css.fieldHint}>原型交互演示：点击保存仅关闭弹窗，暂不修改后端数据。</div>
+
+            <div className={css.modalFooter}>
+              <button type="button" className={css.secondaryBtn} onClick={() => { setEditingDevTask(null) }}>
+                取消
+              </button>
+              <button
+                type="button"
+                className={css.primaryBtn}
+                disabled={editDevTitle.trim() === ''}
+                onClick={() => { setEditingDevTask(null) }}
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deletingDevTask !== null && (
+        <div className={css.modalBackdrop} onClick={() => { setDeletingDevTask(null) }}>
+          <div
+            className={css.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="xwork-delete-dev-title"
+            onClick={(e) => { e.stopPropagation() }}
+          >
+            <h2 id="xwork-delete-dev-title" style={{ margin: 0, fontSize: 16 }}>删除开发任务</h2>
+            <div style={{ fontSize: 13, lineHeight: 1.5 }}>
+              确认删除开发任务「<strong>{deletingDevTask.title}</strong>」吗？
+            </div>
+            <div className={css.fieldHint}>原型交互演示：点击确认仅关闭弹窗，不会真实删除任务。</div>
+            <div className={css.modalFooter}>
+              <button type="button" className={css.secondaryBtn} onClick={() => { setDeletingDevTask(null) }}>
+                取消
+              </button>
+              <button
+                type="button"
+                className={css.dangerBtn}
+                onClick={() => { setDeletingDevTask(null) }}
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {devSearchModalOpen && (
+        <div className={css.modalBackdrop} onClick={() => { setDevSearchModalOpen(false) }}>
+          <div
+            className={css.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="xwork-dev-search-title"
+            onClick={(e) => { e.stopPropagation() }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <h2 id="xwork-dev-search-title" style={{ margin: 0, fontSize: 16 }}>搜索开发任务</h2>
+              <button
+                type="button"
+                className={css.reqListToggleBtn}
+                aria-label="关闭搜索弹窗"
+                onClick={() => { setDevSearchModalOpen(false) }}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <input
+              className={css.input}
+              placeholder="输入关键词搜索标题、版本、类型、状态或来源…"
+              value={devSearchQuery}
+              onChange={(e) => { setDevSearchQuery(e.target.value) }}
+              autoFocus
+            />
+
+            <div className={css.devSearchResults}>
+              {devSearchResults.length === 0 ? (
+                <div className={css.emptyState} style={{ padding: '24px 12px', fontSize: 12.5 }}>
+                  未找到匹配的开发任务
+                </div>
+              ) : devSearchResults.map(req => (
+                <button
+                  key={req.id}
+                  type="button"
+                  className={css.devSearchItem}
+                  onClick={() => { handleSelectSearchResult(req) }}
+                >
+                  <div className={css.reqItemTitle}>{req.title}</div>
+                  {req.sourceLabel !== undefined && (
+                    <div className={css.reqSourceLine}>{req.sourceLabel}</div>
+                  )}
+                  <div className={css.cardMeta}>
+                    <span className={css.versionTag}>{req.versionId ?? '未归属版本'}</span>
+                    <span className={`${css.kindTag} ${devTaskKindClass(req.kind)}`}>
+                      {devTaskKindLabel(req.kind)}
+                    </span>
+                    <span className={css.badge}>
+                      <span className={`${css.statusDot} ${statusDotClass(req.status)}`} />
+                      {statusLabel(req.status)}
+                    </span>
+                    <span className={css.badge}>{toolMap.get(req.tool)?.label ?? req.tool}</span>
+                    <span className={css.reqItemDate}>{formatMonthDay(req.createdAt)}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {gitReviewOpen && selectedRequirement !== null && (
         <GitReviewModal

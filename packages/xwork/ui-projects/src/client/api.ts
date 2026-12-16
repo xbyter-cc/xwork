@@ -170,9 +170,14 @@ export interface RequirementTurn {
   readonly finishedAt?: string
 }
 
+export type DevTaskKind = 'feature' | 'fix' | 'test'
+
 export interface RequirementRecord {
   readonly id: string
   readonly projectId: string
+  readonly versionId?: string
+  readonly kind?: DevTaskKind
+  readonly sourceLabel?: string
   readonly title: string
   readonly tool: AiToolId
   readonly model?: string
@@ -345,6 +350,9 @@ export async function fetchRequirement(requirementId: string): Promise<Requireme
 export async function createRequirement(
   projectId: string,
   input: {
+    versionId?: string
+    kind?: DevTaskKind
+    sourceLabel?: string
     title: string
     tool: AiToolId
     model?: string

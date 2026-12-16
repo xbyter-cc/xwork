@@ -27,7 +27,7 @@ import { ENVIRONMENT_SECTION_ID, sectionSource } from './sections.ts'
 import type {
   ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected,
 } from './slots.ts'
-import { SessionPanelState } from './visibility.ts'
+import { presentationOf, SessionPanelState } from './visibility.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type SessionPanelKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -99,7 +99,15 @@ export function apply(ctx: ClientContext): void {
     },
     inject: (): SessionPanelToggleInjected => ({
       hooks: { visibility: state.visibility, dockable: state.dockable, island },
-      toggle: (sessionId) => { state.toggle(sessionId) },
+      toggle: (sessionId) => {
+        const fits = state.dockable.getSnapshot().get(sessionId) === true
+        const before = presentationOf(fits, state.visibility.getSnapshot(), sessionId)
+        state.toggle(sessionId)
+        const after = presentationOf(fits, state.visibility.getSnapshot(), sessionId)
+        if (before === 'hidden' && after !== 'hidden') {
+          ;(ctx.get('layout' as never) as { collapseSidebar?: () => void } | undefined)?.collapseSidebar?.()
+        }
+      },
       watchIsland: sessionId => activities.hold(sessionId),
     }),
   }, SessionPanelToggle))

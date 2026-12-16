@@ -29,6 +29,7 @@ import {
 } from './api.ts'
 import { GitReviewModal } from './GitReviewModal.tsx'
 import { MarkdownContent } from './MarkdownContent.tsx'
+import { RequirementsWorkspace } from './RequirementsWorkspace.tsx'
 import css from './Projects.module.css'
 
 export interface ProjectsPanelInjected {
@@ -1254,7 +1255,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     setSelectedProjectId(projectId)
   }, [])
 
-  const pendingModule = projectSection === 'home' || projectSection === 'development'
+  const pendingModule = projectSection === 'home' || projectSection === 'requirements' || projectSection === 'development'
     ? null
     : PROJECT_MODULES.find(item => item.id === projectSection) ?? null
 
@@ -1339,6 +1340,31 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
           onOpenModule={(module) => { setProjectSection(module) }}
           onEditProject={openEditProjectModal}
         />
+      ) : projectSection === 'requirements' ? (
+        <>
+          <header className={css.header}>
+            <div className={css.headerLeft}>
+              <span className={`${css.iconTooltipWrap} ${css.iconTooltipWrapLeft}`} data-tooltip="返回管理模块">
+                <button
+                  type="button"
+                  className={css.iconActionBtn}
+                  aria-label="返回管理模块"
+                  onClick={() => { setProjectSection('home') }}
+                >
+                  <BackArrowIcon />
+                </button>
+              </span>
+              <ProjectHeaderTitle name={selectedProject.name} path={selectedProject.workspaceDir} />
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className={css.secondaryBtn} onClick={() => { openEditProjectModal(selectedProject) }}>
+                项目配置
+              </button>
+            </div>
+          </header>
+
+          <RequirementsWorkspace />
+        </>
       ) : projectSection === 'development' ? (
         <>
           <header className={css.header}>

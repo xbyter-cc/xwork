@@ -934,7 +934,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     setProjectModalOpen(true)
   }
 
-  const openEditProjectModal = (project: ProjectRecord): void => {
+  const openEditProjectModal = useCallback((project: ProjectRecord): void => {
     void refreshTools()
     setEditingProject(project)
     setProjName(project.name)
@@ -944,7 +944,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     setProjTool(project.defaultTool)
     setProjModel(project.defaultModel ?? firstModelForTool(project.defaultTool))
     setProjectModalOpen(true)
-  }
+  }, [refreshTools, firstModelForTool])
 
   const handlePickDir = async (): Promise<void> => {
     try {
@@ -1253,13 +1253,25 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     setProjectSection('home')
     setSelectedProjectId(projectId)
   }, [])
+  const onBackToProjects = useCallback(() => {
+    setSelectedProjectId(null)
+  }, [])
+  const onBackToModuleHub = useCallback(() => {
+    setProjectSection('home')
+  }, [])
+  const onCollapseReqList = useCallback(() => {
+    setReqListCollapsed(true)
+  }, [])
+  const onExpandReqList = useCallback(() => {
+    setReqListCollapsed(false)
+  }, [])
 
   const pendingModule = projectSection === 'home' || projectSection === 'development'
     ? null
     : PROJECT_MODULES.find(item => item.id === projectSection) ?? null
 
   return (
-    <div className={css.page}>
+    <div className={css.page} data-inline-leading>
       {selectedProject === null ? (
         <>
           <header className={css.header}>
@@ -1335,8 +1347,8 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
       ) : projectSection === 'home' ? (
         <ProjectModuleHub
           project={selectedProject}
-          onBack={() => { setSelectedProjectId(null) }}
-          onOpenModule={(module) => { setProjectSection(module) }}
+          onBack={onBackToProjects}
+          onOpenModule={setProjectSection}
           onEditProject={openEditProjectModal}
         />
       ) : projectSection === 'development' ? (
@@ -1382,7 +1394,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                         </svg>
                       </button>
                     </span>
-                    <ReqListToggleButton collapsed={false} onToggle={() => { setReqListCollapsed(true) }} />
+                    <ReqListToggleButton collapsed={false} onToggle={onCollapseReqList} />
                   </div>
                 </div>
                 <div className={css.reqList}>
@@ -1419,7 +1431,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       {reqListCollapsed && (
-                        <ReqListToggleButton collapsed onToggle={() => { setReqListCollapsed(false) }} />
+                        <ReqListToggleButton collapsed onToggle={onExpandReqList} />
                       )}
                       <h2 style={{ margin: 0, fontSize: 16 }}>新建开发</h2>
                     </div>
@@ -1475,7 +1487,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                 <>
                   <div className={css.reqDetailHeader}>
                     {reqListCollapsed && (
-                      <ReqListToggleButton collapsed onToggle={() => { setReqListCollapsed(false) }} />
+                      <ReqListToggleButton collapsed onToggle={onExpandReqList} />
                     )}
                     <div className={css.reqDetailHeaderMain}>
                       <h2 className={css.reqDetailTitle} title={selectedRequirement.title}>{selectedRequirement.title}</h2>
@@ -1803,7 +1815,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
         <ProjectModulePlaceholder
           project={selectedProject}
           module={pendingModule}
-          onBack={() => { setProjectSection('home') }}
+          onBack={onBackToModuleHub}
         />
       ) : null}
 

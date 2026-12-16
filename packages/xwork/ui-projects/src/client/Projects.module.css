@@ -127,6 +127,14 @@
   }
 }
 
+/* Mobile drawer: the frame's leading toggle overlays the page's top-left
+   corner, so the header starts after it on the same row. */
+:global(html:not([data-platform]) [data-sidebar-drawer]) .header {
+  box-sizing: border-box;
+  min-height: 48px;
+  padding-left: var(--dsh-frame-leading-clearance, 48px);
+}
+
 .subtitle {
   margin: 2px 0 0;
   font-size: 12px;

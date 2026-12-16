@@ -185,7 +185,7 @@ export function SettingsPanel({ openNativeDshSettings }: SettingsPanelProps) {
   const lastChecked = formatCheckedAt(tools[0]?.checkedAt)
 
   return (
-    <div className={css.page}>
+    <div className={css.page} data-inline-leading>
       <header className={css.header}>
         <div className={css.headerLeft}>
           <div className={css.titleRow}>

@@ -322,6 +322,13 @@
   padding-top: max(0px, calc(48px - var(--dsh-frame-top-clearance, 0px)));
 }
 
+/* A panel whose own header keeps clear of the leading seat opts out of the
+   reserved top band, so the drawer opener shares the header row instead of
+   consuming one above it. */
+.frame[data-sidebar-drawer] .mainPanel[data-global-panel]:has([data-inline-leading]) {
+  padding-top: 0;
+}
+
 /* The open drawer keeps `transform: none`. Any other value, even an identity
    translate, makes the column the containing block for fixed-position
    descendants, and its overflow clip then cuts sidebar content that is fixed

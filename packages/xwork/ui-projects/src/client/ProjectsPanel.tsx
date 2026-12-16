@@ -1370,20 +1370,25 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                 <div className={css.reqListHeader}>
                   <strong className={css.reqListTitle}>开发列表 ({requirements.length})</strong>
                   <div className={css.reqListHeaderActions}>
-                    <button
-                      type="button"
-                      className={`${css.primaryBtn} ${css.reqListNewBtn}`}
-                      onClick={openNewRequirementForm}
-                    >
-                      + 新建开发
-                    </button>
+                    <span className={css.iconTooltipWrap} data-tooltip="新建开发">
+                      <button
+                        type="button"
+                        className={css.reqListToggleBtn}
+                        aria-label="新建开发"
+                        onClick={openNewRequirementForm}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 5v14M5 12h14" />
+                        </svg>
+                      </button>
+                    </span>
                     <ReqListToggleButton collapsed={false} onToggle={() => { setReqListCollapsed(true) }} />
                   </div>
                 </div>
                 <div className={css.reqList}>
                   {requirements.length === 0 ? (
                     <div className={css.emptyState} style={{ padding: '24px 12px', fontSize: 12 }}>
-                      点击「新建开发」开始工作
+                      点击上方 + 号开始工作
                     </div>
                   ) : requirements.map(req => (
                     <button

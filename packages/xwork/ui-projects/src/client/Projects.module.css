@@ -77,7 +77,8 @@
 .title {
   margin: 0;
   min-width: 0;
-  flex: 0 1 auto;
+  max-width: 100%;
+  flex: 0 0 auto;
   font-size: 16px;
   font-weight: 600;
   line-height: 1.3;
@@ -97,6 +98,7 @@
 
 .titleDesc {
   min-width: 0;
+  flex: 1 1 0;
   font-size: 12px;
   line-height: 1.4;
   color: var(--dsw-alias-label-secondary, #6b7280);
@@ -108,6 +110,21 @@
 .titlePath {
   font-family: var(--dsh-font-family-code, ui-monospace, SFMono-Regular, monospace);
   font-size: 11px;
+}
+
+@media (max-width: 640px) {
+  .header {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .headerLeft {
+    gap: 6px;
+  }
+
+  .titleRow {
+    gap: 6px;
+  }
 }
 
 .subtitle {
@@ -227,6 +244,8 @@
 .cardTitle {
   margin: 0;
   min-width: 0;
+  max-width: 100%;
+  flex: 0 0 auto;
   font-size: 15px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary, #111827);
@@ -237,6 +256,7 @@
 
 .cardPathInline {
   min-width: 0;
+  flex: 1 1 0;
   font-family: var(--dsh-font-family-code, ui-monospace, SFMono-Regular, monospace);
   font-size: 11px;
   color: var(--dsw-alias-label-secondary, #6b7280);

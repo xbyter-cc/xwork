@@ -257,7 +257,11 @@ export class XworkGitManager {
     return { mode: 'none', reason: '工作区目录及子目录中未检测到已初始化的 Git 仓库' }
   }
 
-  async createRequirementWorktree(project: ProjectRecord, requirementId: string): Promise<RequirementGitInfo> {
+  async createRequirementWorktree(
+    project: ProjectRecord,
+    requirementId: string,
+    useWorktree?: boolean,
+  ): Promise<RequirementGitInfo> {
     const discovered = await this.discoverGitRepos(project.workspaceDir)
     if (discovered.mode === 'none') {
       return {
@@ -269,7 +273,8 @@ export class XworkGitManager {
       }
     }
 
-    if (project.useWorktree === false) {
+    const effectiveUseWorktree = useWorktree ?? (project.useWorktree !== false)
+    if (!effectiveUseWorktree) {
       return this.createDirectRequirementGit(project, discovered.repos)
     }
 
@@ -1140,7 +1145,8 @@ export class XworkGitManager {
       await rm(git.rootWorktreeDir, { recursive: true, force: true }).catch(() => undefined)
     }
 
-    const nextGit = await this.createRequirementWorktree(project, requirement.id)
+    const effectiveUseWorktree = requirement.useWorktree ?? (git.mode === 'direct' ? false : undefined)
+    const nextGit = await this.createRequirementWorktree(project, requirement.id, effectiveUseWorktree)
     if (nextGit.mode === 'none') {
       throw new Error(nextGit.reason ?? '重新创建开发工作区失败')
     }

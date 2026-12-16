@@ -192,13 +192,17 @@ export function apply(ctx: Context): void {
             }
             if (method === 'POST') {
               const body = await readJsonBody<CreateRequirementInput>(req)
+              if (body.useWorktree !== undefined && typeof body.useWorktree !== 'boolean') {
+                sendJson(res, 400, { error: 'useWorktree must be a boolean' })
+                return
+              }
               const project = await store.getProject(projectId)
               if (project === undefined) {
                 sendJson(res, 404, { error: 'Project not found' })
                 return
               }
               const requirementId = randomUUID()
-              const git = await gitManager.createRequirementWorktree(project, requirementId)
+              const git = await gitManager.createRequirementWorktree(project, requirementId, body.useWorktree)
               let requirement = await store.createRequirement(projectId, {
                 ...body,
                 id: requirementId,

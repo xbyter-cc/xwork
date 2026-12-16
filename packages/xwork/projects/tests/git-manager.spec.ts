@@ -224,6 +224,57 @@ describe('XworkGitManager', () => {
     expect(await readFile(join(repoDir, 'src/app.ts'), 'utf8')).toBe('export const a = 3\n')
   })
 
+  it('allows per-requirement useWorktree to override the project default', async () => {
+    const { root, store, manager } = await makeSandbox()
+    const repoDir = join(root, 'override-repo')
+    await initRepo(repoDir, { 'src/app.ts': 'export const a = 1\n' })
+
+    const worktreeDefaultProject = await store.createProject({
+      name: 'WorktreeDefault',
+      workspaceDir: repoDir,
+      defaultTool: 'antigravity',
+      useWorktree: true,
+    })
+
+    const directOverrideId = '11111111-0000-0000-0000-000000000001'
+    const directGit = await manager.createRequirementWorktree(worktreeDefaultProject, directOverrideId, false)
+    expect(directGit.mode).toBe('direct')
+    expect(directGit.effectiveCwd).toBe(repoDir)
+
+    const directDefaultProject = await store.createProject({
+      name: 'DirectDefault',
+      workspaceDir: repoDir,
+      defaultTool: 'antigravity',
+      useWorktree: false,
+    })
+
+    const worktreeOverrideId = '22222222-0000-0000-0000-000000000002'
+    const worktreeGit = await manager.createRequirementWorktree(directDefaultProject, worktreeOverrideId, true)
+    expect(worktreeGit.mode).toBe('worktree')
+    expect(worktreeGit.effectiveCwd).not.toBe(repoDir)
+
+    const storedReq = await store.createRequirement(directDefaultProject.id, {
+      id: worktreeOverrideId,
+      title: 'Worktree override',
+      tool: 'antigravity',
+      useWorktree: true,
+      git: worktreeGit,
+    })
+    expect(storedReq.useWorktree).toBe(true)
+
+    await manager.cleanupRequirementWorktree(storedReq)
+    const recreated = await manager.ensureRequirementWorktree(directDefaultProject, {
+      ...storedReq,
+      git: {
+        ...worktreeGit,
+        status: 'merged',
+        repos: worktreeGit.repos.map(repo => ({ ...repo, status: 'merged' })),
+      },
+    })
+    expect(recreated.git?.mode).toBe('worktree')
+    await manager.cleanupRequirementWorktree(recreated)
+  })
+
   it('blocks merge when main repo is dirty and safely auto-aborts on merge conflict', async () => {
     const { root, store, manager } = await makeSandbox()
     const repoDir = join(root, 'conflict-repo')

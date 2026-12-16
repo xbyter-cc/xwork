@@ -162,6 +162,7 @@ export interface RequirementRecord {
   readonly tool: AiToolId
   readonly model?: string
   readonly effort?: EffortLevel
+  readonly useWorktree?: boolean
   readonly dshSessionId?: string
   readonly git?: RequirementGitInfo
   readonly status: RequirementStatus
@@ -333,6 +334,7 @@ export async function createRequirement(
     tool: AiToolId
     model?: string
     effort?: EffortLevel
+    useWorktree?: boolean
     dshSessionId?: string
     initialPrompt?: string
   },

@@ -189,6 +189,7 @@ export interface RequirementRecord {
   readonly tool: AiToolId
   readonly model?: string
   readonly effort?: EffortLevel
+  readonly useWorktree?: boolean
   readonly dshSessionId?: string
   readonly git?: RequirementGitInfo
   readonly status: RequirementStatus
@@ -204,6 +205,7 @@ export interface CreateRequirementInput {
   readonly tool: AiToolId
   readonly model?: string
   readonly effort?: EffortLevel
+  readonly useWorktree?: boolean
   readonly dshSessionId?: string
   readonly git?: RequirementGitInfo
   readonly initialPrompt?: string

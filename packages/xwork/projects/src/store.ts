@@ -220,6 +220,9 @@ export class XworkStore {
       const now = new Date().toISOString()
       const model = normalizeOptionalText(input.model)
       const effort = normalizeEffort(input.effort)
+      const useWorktree = input.useWorktree === undefined
+        ? undefined
+        : normalizeUseWorktree(input.useWorktree, true)
       const dshSessionId = normalizeOptionalText(input.dshSessionId)
       const requirement: RequirementRecord = {
         id: normalizeOptionalText(input.id) ?? randomUUID(),
@@ -228,6 +231,7 @@ export class XworkStore {
         tool: assertValidTool(input.tool),
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
+        ...(useWorktree === undefined ? {} : { useWorktree }),
         ...(dshSessionId === undefined ? {} : { dshSessionId }),
         ...(input.git === undefined ? {} : { git: input.git }),
         status: 'idle',

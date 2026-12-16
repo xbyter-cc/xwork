@@ -682,6 +682,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
   const [reqTool, setReqTool] = useState<AiToolId>('antigravity')
   const [reqModel, setReqModel] = useState('')
   const [reqEffort, setReqEffort] = useState<EffortLevel>('medium')
+  const [reqUseWorktreeMode, setReqUseWorktreeMode] = useState<'default' | 'worktree' | 'direct'>('default')
   const [reqPrompt, setReqPrompt] = useState('')
   const [reqAttachments, setReqAttachments] = useState<UploadedAttachment[]>([])
   const [submitting, setSubmitting] = useState(false)
@@ -779,6 +780,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
       setReqTool(selectedProject.defaultTool)
       setReqModel(selectedProject.defaultModel ?? toolMeta?.defaultModels[0] ?? '')
       setReqEffort(toolMeta?.defaultEffort ?? 'medium')
+      setReqUseWorktreeMode('default')
     }
   }, [selectedProject, requirements.length, toolMap])
 
@@ -1015,6 +1017,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     setReqTool(defaultTool)
     setReqModel(projectModel ?? firstModelForTool(defaultTool))
     setReqEffort(defaultEffortForTool(defaultTool))
+    setReqUseWorktreeMode('default')
     setReqPrompt('')
     setReqAttachments([])
     void refreshTools().then((latest) => {
@@ -1042,11 +1045,13 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
         tool: reqTool,
         ...(reqModel.trim() === '' ? {} : { model: reqModel.trim() }),
         effort: reqEffort,
+        ...(reqUseWorktreeMode === 'default' ? {} : { useWorktree: reqUseWorktreeMode === 'worktree' }),
         initialPrompt: composedPrompt,
       })
       setRequirements(prev => [created, ...prev])
       setSelectedReqId(created.id)
       setCreatingReq(false)
+      setReqUseWorktreeMode('default')
       setReqAttachments([])
       if (execute) {
         const running = await executePendingMessages(created.id)
@@ -1479,6 +1484,22 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                     />
                   </div>
 
+                  <div className={css.field}>
+                    <label className={css.label} htmlFor="xwork-req-worktree">Git Worktree 隔离</label>
+                    <select
+                      id="xwork-req-worktree"
+                      className={css.select}
+                      value={reqUseWorktreeMode}
+                      onChange={(e) => { setReqUseWorktreeMode(e.target.value as 'default' | 'worktree' | 'direct') }}
+                    >
+                      <option value="default">
+                        跟随项目默认（{selectedProject.useWorktree === false ? '当前分支直改' : 'Worktree 隔离'}）
+                      </option>
+                      <option value="worktree">启用 Git Worktree 隔离</option>
+                      <option value="direct">不隔离（当前分支直改）</option>
+                    </select>
+                  </div>
+
                   {activeToolInfo !== undefined && !activeToolInfo.installed && (
                     <div className={css.errorBanner} style={{ margin: 0 }}>
                       提示：{activeToolInfo.label} 当前未检测到本地 CLI（{activeToolInfo.detail ?? '请先安装并认证'}）。
@@ -1883,9 +1904,9 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   onChange={(e) => { setProjUseWorktree(e.target.checked) }}
                 />
                 <span className={css.checkboxText}>
-                  <span className={css.checkboxTitle}>启用 Git Worktree 隔离</span>
+                  <span className={css.checkboxTitle}>默认启用 Git Worktree 隔离</span>
                   <span className={css.fieldHint}>
-                    开启：每项开发在独立 Worktree 和分支中修改，审核后合并到当前分支。关闭：直接在工作区当前分支修改，提交时直接提交到当前分支。
+                    作为新建开发时的默认选项（新建开发时可单独覆写）。开启：在独立 Worktree 和分支中修改，审核后合并到当前分支；关闭：直接在工作区当前分支修改。
                   </span>
                 </span>
               </label>

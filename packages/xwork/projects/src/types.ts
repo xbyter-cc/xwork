@@ -53,6 +53,16 @@ export interface GitDiffFile {
   readonly diff: string
 }
 
+export interface GitMainRepoSummary {
+  readonly branchName: string
+  readonly headSha?: string
+  readonly dirty: boolean
+  readonly totalFiles: number
+  readonly totalInsertions: number
+  readonly totalDeletions: number
+  readonly files: readonly GitDiffFile[]
+}
+
 export interface GitRepoDiffSummary {
   readonly repoId: string
   readonly repoName: string
@@ -63,6 +73,7 @@ export interface GitRepoDiffSummary {
   readonly currentMainBranch: string
   readonly mainRepoDirty: boolean
   readonly mainRepoDirtyFiles: readonly string[]
+  readonly mainRepo: GitMainRepoSummary
   readonly hasChanges: boolean
   readonly totalFiles: number
   readonly totalInsertions: number
@@ -80,6 +91,10 @@ export interface GitDiffSummary {
   readonly totalFiles: number
   readonly totalInsertions: number
   readonly totalDeletions: number
+  readonly mainTotalReposWithChanges: number
+  readonly mainTotalFiles: number
+  readonly mainTotalInsertions: number
+  readonly mainTotalDeletions: number
   readonly repos: readonly GitRepoDiffSummary[]
 }
 

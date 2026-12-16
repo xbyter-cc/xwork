@@ -1553,6 +1553,77 @@
   font-size: 12px;
 }
 
+.gitTabBar {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 18px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.18));
+  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.03));
+  flex-shrink: 0;
+}
+
+.gitTabBtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  border-radius: 6px 6px 0 0;
+  min-width: 0;
+}
+
+.gitTabBtn:hover {
+  color: var(--dsw-alias-label-primary, #111827);
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.06));
+}
+
+.gitTabBtnActive {
+  color: var(--dsw-alias-label-primary, #111827);
+  font-weight: 600;
+  border-bottom-color: var(--dsw-alias-accent-primary, #2563eb);
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base, #ffffff));
+}
+
+.gitTabBranch {
+  font-family: var(--dsh-font-family-code, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gitTabCountPill {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.14);
+  color: #2563eb;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.gitTabCleanPill {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(22, 163, 74, 0.12);
+  color: #16a34a;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
 .gitWarnBanner {
   margin: 10px 16px 0;
   padding: 10px 14px;
@@ -1562,6 +1633,52 @@
   color: #b45309;
   font-size: 12px;
   line-height: 1.5;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gitWarnBannerContent {
+  min-width: 0;
+  flex: 1;
+}
+
+.gitSuccessBanner {
+  margin: 10px 16px 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(22, 163, 74, 0.12);
+  border: 1px solid rgba(22, 163, 74, 0.32);
+  color: #15803d;
+  font-size: 12px;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gitBannerActionBtn {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.gitBannerActionBtn:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.gitWarnInline {
+  color: #b45309;
+  margin-left: 4px;
 }
 
 .gitWarnItem {

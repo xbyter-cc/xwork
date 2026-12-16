@@ -13,6 +13,7 @@ import type { XworkStore } from './store.ts'
 import type {
   GitDiffFile,
   GitDiffSummary,
+  GitMainRepoSummary,
   GitMergeResult,
   GitRepoDiffSummary,
   GitRepoMergeOutcome,
@@ -436,58 +437,14 @@ export class XworkGitManager {
     await runGit(repo.repoRoot, ['branch', forceDeleteBranch ? '-D' : '-d', repo.branchName])
   }
 
-  private async inspectSingleRepoDiff(repo: RequirementGitRepo, direct = false): Promise<GitRepoDiffSummary> {
-    if (repo.status !== 'active') {
-      return {
-        repoId: repo.id,
-        repoName: repo.name,
-        relPath: repo.relPath,
-        status: repo.status,
-        branchName: repo.branchName,
-        baseBranch: repo.baseBranch,
-        currentMainBranch: repo.baseBranch,
-        mainRepoDirty: false,
-        mainRepoDirtyFiles: [],
-        hasChanges: false,
-        totalFiles: repo.mergedStats?.filesChanged ?? 0,
-        totalInsertions: repo.mergedStats?.insertions ?? 0,
-        totalDeletions: repo.mergedStats?.deletions ?? 0,
-        ...(repo.mergeCommitSha === undefined ? {} : { mergeCommitSha: repo.mergeCommitSha }),
-        ...(repo.mergedAt === undefined ? {} : { mergedAt: repo.mergedAt }),
-        files: [],
-      }
-    }
-
-    const [currentMainBranch, mainStatusRes] = await Promise.all([
-      getCurrentBranchOrSha(repo.repoRoot),
-      runGit(repo.repoRoot, ['status', '--porcelain']),
-    ])
-    const mainRepoDirtyFiles = direct || !mainStatusRes.ok ? [] : parsePorcelainPaths(mainStatusRes.stdout)
-    const mainRepoDirty = !direct && mainRepoDirtyFiles.length > 0
-
-    if (!(await isDirectory(repo.worktreePath))) {
-      return {
-        repoId: repo.id,
-        repoName: repo.name,
-        relPath: repo.relPath,
-        status: 'cleaned',
-        branchName: repo.branchName,
-        baseBranch: repo.baseBranch,
-        currentMainBranch,
-        mainRepoDirty,
-        mainRepoDirtyFiles,
-        hasChanges: false,
-        totalFiles: 0,
-        totalInsertions: 0,
-        totalDeletions: 0,
-        files: [],
-      }
-    }
-
+  private async inspectDirectoryDiff(
+    dirPath: string,
+    diffBaseRef: string,
+  ): Promise<{ files: GitDiffFile[]; totalInsertions: number; totalDeletions: number }> {
     const [nameStatusRes, numstatRes, untrackedRes] = await Promise.all([
-      runGit(repo.worktreePath, ['diff', '--name-status', '-M', repo.baseCommit]),
-      runGit(repo.worktreePath, ['diff', '--numstat', '-M', repo.baseCommit]),
-      runGit(repo.worktreePath, ['ls-files', '--others', '--exclude-standard']),
+      runGit(dirPath, ['diff', '--name-status', '-M', diffBaseRef]),
+      runGit(dirPath, ['diff', '--numstat', '-M', diffBaseRef]),
+      runGit(dirPath, ['ls-files', '--others', '--exclude-standard']),
     ])
 
     const numstatMap = new Map<string, { insertions: number; deletions: number; binary: boolean }>()
@@ -531,9 +488,9 @@ export class XworkGitManager {
         let truncated = false
         if (!statInfo.binary) {
           const diffArgs = oldPath !== undefined
-            ? ['diff', '-M', repo.baseCommit, '--', oldPath, filePath]
-            : ['diff', '-M', repo.baseCommit, '--', filePath]
-          const diffRes = await runGit(repo.worktreePath, diffArgs)
+            ? ['diff', '-M', diffBaseRef, '--', oldPath, filePath]
+            : ['diff', '-M', diffBaseRef, '--', filePath]
+          const diffRes = await runGit(dirPath, diffArgs)
           if (diffRes.ok) {
             const capped = truncateDiff(diffRes.stdout)
             diffText = capped.diff
@@ -561,7 +518,7 @@ export class XworkGitManager {
         const filePath = rawLine.trim()
         if (filePath === '' || seenPaths.has(filePath)) continue
         seenPaths.add(filePath)
-        const absPath = join(repo.worktreePath, ...filePath.split('/'))
+        const absPath = join(dirPath, ...filePath.split('/'))
         try {
           const buf = await readFile(absPath)
           if (isBinaryBuffer(buf)) {
@@ -600,6 +557,112 @@ export class XworkGitManager {
 
     const totalInsertions = files.reduce((sum, f) => sum + f.insertions, 0)
     const totalDeletions = files.reduce((sum, f) => sum + f.deletions, 0)
+    return { files, totalInsertions, totalDeletions }
+  }
+
+  private async inspectMainRepoSummary(
+    repo: RequirementGitRepo,
+  ): Promise<{ mainRepo: GitMainRepoSummary; dirtyFiles: string[] }> {
+    if (!(await isDirectory(repo.repoRoot))) {
+      return {
+        mainRepo: {
+          branchName: repo.baseBranch,
+          dirty: false,
+          totalFiles: 0,
+          totalInsertions: 0,
+          totalDeletions: 0,
+          files: [],
+        },
+        dirtyFiles: [],
+      }
+    }
+
+    const [branchName, headRes, statusRes] = await Promise.all([
+      getCurrentBranchOrSha(repo.repoRoot),
+      runGit(repo.repoRoot, ['rev-parse', '--short', 'HEAD']),
+      runGit(repo.repoRoot, ['status', '--porcelain']),
+    ])
+    const headSha = headRes.ok && headRes.stdout.trim() !== '' ? headRes.stdout.trim() : undefined
+    const dirtyFiles = statusRes.ok ? parsePorcelainPaths(statusRes.stdout) : []
+    if (dirtyFiles.length === 0) {
+      return {
+        mainRepo: {
+          branchName,
+          ...(headSha === undefined ? {} : { headSha }),
+          dirty: false,
+          totalFiles: 0,
+          totalInsertions: 0,
+          totalDeletions: 0,
+          files: [],
+        },
+        dirtyFiles: [],
+      }
+    }
+
+    const diff = await this.inspectDirectoryDiff(repo.repoRoot, 'HEAD')
+    return {
+      mainRepo: {
+        branchName,
+        ...(headSha === undefined ? {} : { headSha }),
+        dirty: true,
+        totalFiles: diff.files.length,
+        totalInsertions: diff.totalInsertions,
+        totalDeletions: diff.totalDeletions,
+        files: diff.files,
+      },
+      dirtyFiles,
+    }
+  }
+
+  private async inspectSingleRepoDiff(repo: RequirementGitRepo, direct = false): Promise<GitRepoDiffSummary> {
+    const { mainRepo, dirtyFiles } = await this.inspectMainRepoSummary(repo)
+    const currentMainBranch = mainRepo.branchName
+    const mainRepoDirtyFiles = direct ? [] : dirtyFiles
+    const mainRepoDirty = !direct && mainRepoDirtyFiles.length > 0
+
+    if (repo.status !== 'active') {
+      return {
+        repoId: repo.id,
+        repoName: repo.name,
+        relPath: repo.relPath,
+        status: repo.status,
+        branchName: repo.branchName,
+        baseBranch: repo.baseBranch,
+        currentMainBranch,
+        mainRepoDirty,
+        mainRepoDirtyFiles,
+        mainRepo,
+        hasChanges: false,
+        totalFiles: repo.mergedStats?.filesChanged ?? 0,
+        totalInsertions: repo.mergedStats?.insertions ?? 0,
+        totalDeletions: repo.mergedStats?.deletions ?? 0,
+        ...(repo.mergeCommitSha === undefined ? {} : { mergeCommitSha: repo.mergeCommitSha }),
+        ...(repo.mergedAt === undefined ? {} : { mergedAt: repo.mergedAt }),
+        files: [],
+      }
+    }
+
+    if (!(await isDirectory(repo.worktreePath))) {
+      return {
+        repoId: repo.id,
+        repoName: repo.name,
+        relPath: repo.relPath,
+        status: 'cleaned',
+        branchName: repo.branchName,
+        baseBranch: repo.baseBranch,
+        currentMainBranch,
+        mainRepoDirty,
+        mainRepoDirtyFiles,
+        mainRepo,
+        hasChanges: false,
+        totalFiles: 0,
+        totalInsertions: 0,
+        totalDeletions: 0,
+        files: [],
+      }
+    }
+
+    const { files, totalInsertions, totalDeletions } = await this.inspectDirectoryDiff(repo.worktreePath, repo.baseCommit)
     const aheadRes = await runGit(repo.worktreePath, ['rev-list', '--count', `${repo.baseCommit}..HEAD`])
     const commitsAhead = aheadRes.ok ? Number.parseInt(aheadRes.stdout.trim(), 10) || 0 : 0
 
@@ -613,6 +676,7 @@ export class XworkGitManager {
       currentMainBranch,
       mainRepoDirty,
       mainRepoDirtyFiles,
+      mainRepo,
       hasChanges: files.length > 0 || commitsAhead > 0,
       totalFiles: files.length,
       totalInsertions,
@@ -632,6 +696,10 @@ export class XworkGitManager {
         totalFiles: 0,
         totalInsertions: 0,
         totalDeletions: 0,
+        mainTotalReposWithChanges: 0,
+        mainTotalFiles: 0,
+        mainTotalInsertions: 0,
+        mainTotalDeletions: 0,
         repos: [],
       }
     }
@@ -639,6 +707,7 @@ export class XworkGitManager {
     const direct = git.mode === 'direct'
     const repoSummaries = await Promise.all(git.repos.map(repo => this.inspectSingleRepoDiff(repo, direct)))
     const activeWithChanges = repoSummaries.filter(r => r.status === 'active' && r.hasChanges)
+    const mainDirtyRepos = repoSummaries.filter(r => r.mainRepo.dirty)
     return {
       requirementId: requirement.id,
       mode: git.mode,
@@ -647,6 +716,10 @@ export class XworkGitManager {
       totalFiles: activeWithChanges.reduce((sum, r) => sum + r.totalFiles, 0),
       totalInsertions: activeWithChanges.reduce((sum, r) => sum + r.totalInsertions, 0),
       totalDeletions: activeWithChanges.reduce((sum, r) => sum + r.totalDeletions, 0),
+      mainTotalReposWithChanges: mainDirtyRepos.length,
+      mainTotalFiles: mainDirtyRepos.reduce((sum, r) => sum + r.mainRepo.totalFiles, 0),
+      mainTotalInsertions: mainDirtyRepos.reduce((sum, r) => sum + r.mainRepo.totalInsertions, 0),
+      mainTotalDeletions: mainDirtyRepos.reduce((sum, r) => sum + r.mainRepo.totalDeletions, 0),
       repos: repoSummaries,
     }
   }
@@ -1120,6 +1193,155 @@ export class XworkGitManager {
       message: summaryMessage,
       outcomes,
       ...(updatedRequirement === undefined ? {} : { requirement: updatedRequirement }),
+    }
+  }
+
+  async commitMainRepos(
+    project: ProjectRecord,
+    requirement: RequirementRecord,
+    options?: {
+      readonly repoIds?: readonly string[]
+      readonly commitMessage?: string
+    },
+  ): Promise<GitMergeResult> {
+    const git = requirement.git
+    if (git === undefined || git.mode === 'none' || git.repos.length === 0) {
+      return {
+        ok: false,
+        message: '当前开发未关联 Git 仓库，无法提交主目录分支',
+        outcomes: [],
+      }
+    }
+    if (git.mode === 'direct') {
+      if (requirement.status === 'running') {
+        return {
+          ok: false,
+          message: '开发正在执行中，请等待 AI 完成后再提交',
+          outcomes: [],
+        }
+      }
+      return this.commitDirectRequirement(project, requirement, options)
+    }
+
+    const requestedSet = options?.repoIds !== undefined && options.repoIds.length > 0
+      ? new Set(options.repoIds)
+      : undefined
+
+    const targetRepos: RequirementGitRepo[] = []
+    for (const repo of git.repos) {
+      if (requestedSet !== undefined) {
+        if (requestedSet.has(repo.id)) targetRepos.push(repo)
+      } else if (await isDirectory(repo.repoRoot)) {
+        const statusRes = await runGit(repo.repoRoot, ['status', '--porcelain'])
+        if (statusRes.ok && statusRes.stdout.trim() !== '') {
+          targetRepos.push(repo)
+        }
+      }
+    }
+
+    if (targetRepos.length === 0) {
+      return {
+        ok: false,
+        message: '主目录当前没有可提交的代码变更',
+        outcomes: [],
+      }
+    }
+
+    const commitMsg = options?.commitMessage?.trim() || 'chore: commit main workspace changes'
+    const outcomes: GitRepoMergeOutcome[] = []
+
+    for (const repo of targetRepos) {
+      if (!(await isDirectory(repo.repoRoot))) {
+        outcomes.push({
+          repoId: repo.id,
+          repoName: repo.name,
+          ok: false,
+          errorCode: 'GIT_ERROR',
+          message: `主目录仓库不存在: ${repo.repoRoot}`,
+        })
+        continue
+      }
+
+      const statusRes = await runGit(repo.repoRoot, ['status', '--porcelain'])
+      if (!statusRes.ok) {
+        outcomes.push({
+          repoId: repo.id,
+          repoName: repo.name,
+          ok: false,
+          errorCode: 'GIT_ERROR',
+          message: `读取主目录状态失败: ${stripAnsi(statusRes.stderr || statusRes.stdout)}`,
+        })
+        continue
+      }
+
+      if (statusRes.stdout.trim() === '') {
+        outcomes.push({
+          repoId: repo.id,
+          repoName: repo.name,
+          ok: true,
+          skipped: true,
+          errorCode: 'NO_CHANGES',
+          message: `主目录仓库 ${repo.name} 无未提交改动，已跳过`,
+        })
+        continue
+      }
+
+      const addRes = await runGit(repo.repoRoot, ['add', '-A'])
+      if (!addRes.ok) {
+        outcomes.push({
+          repoId: repo.id,
+          repoName: repo.name,
+          ok: false,
+          errorCode: 'GIT_ERROR',
+          message: `暂存主目录改动失败: ${stripAnsi(addRes.stderr || addRes.stdout)}`,
+        })
+        continue
+      }
+
+      let commitRes = await runGit(repo.repoRoot, ['commit', '--no-verify', '-m', commitMsg])
+      if (!commitRes.ok && /user\.name|user\.email|tell me who you are/iu.test(commitRes.stderr)) {
+        commitRes = await runGit(repo.repoRoot, [
+          '-c', 'user.name=xwork',
+          '-c', 'user.email=xwork@local',
+          'commit', '--no-verify', '-m', commitMsg,
+        ])
+      }
+      if (!commitRes.ok) {
+        outcomes.push({
+          repoId: repo.id,
+          repoName: repo.name,
+          ok: false,
+          errorCode: 'GIT_ERROR',
+          message: `提交主目录分支失败: ${stripAnsi(commitRes.stderr || commitRes.stdout)}`,
+        })
+        continue
+      }
+
+      const currentBranch = await getCurrentBranchOrSha(repo.repoRoot)
+      const shaRes = await runGit(repo.repoRoot, ['rev-parse', 'HEAD'])
+      const commitSha = shaRes.ok ? shaRes.stdout.trim() : ''
+
+      outcomes.push({
+        repoId: repo.id,
+        repoName: repo.name,
+        ok: true,
+        ...(commitSha === '' ? {} : { mergedCommitSha: commitSha }),
+        message: `已在主目录分支 ${currentBranch} 提交 (${commitSha.slice(0, 7)})`,
+      })
+    }
+
+    const committedCount = outcomes.filter(o => o.ok && !o.skipped).length
+    const failedCount = outcomes.filter(o => !o.ok).length
+    const summaryMessage = failedCount === 0
+      ? (committedCount > 0
+        ? `已在主目录分支完成提交（${committedCount} 个仓库）`
+        : '主目录没有需要提交的改动')
+      : (outcomes.find(o => !o.ok)?.message ?? '主目录提交失败')
+
+    return {
+      ok: failedCount === 0,
+      message: summaryMessage,
+      outcomes,
     }
   }
 

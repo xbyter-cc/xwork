@@ -46,6 +46,16 @@ export interface GitDiffFile {
   readonly diff: string
 }
 
+export interface GitMainRepoSummary {
+  readonly branchName: string
+  readonly headSha?: string
+  readonly dirty: boolean
+  readonly totalFiles: number
+  readonly totalInsertions: number
+  readonly totalDeletions: number
+  readonly files: readonly GitDiffFile[]
+}
+
 export interface GitRepoDiffSummary {
   readonly repoId: string
   readonly repoName: string
@@ -56,6 +66,7 @@ export interface GitRepoDiffSummary {
   readonly currentMainBranch: string
   readonly mainRepoDirty: boolean
   readonly mainRepoDirtyFiles: readonly string[]
+  readonly mainRepo: GitMainRepoSummary
   readonly hasChanges: boolean
   readonly totalFiles: number
   readonly totalInsertions: number
@@ -73,6 +84,10 @@ export interface GitDiffSummary {
   readonly totalFiles: number
   readonly totalInsertions: number
   readonly totalDeletions: number
+  readonly mainTotalReposWithChanges: number
+  readonly mainTotalFiles: number
+  readonly mainTotalInsertions: number
+  readonly mainTotalDeletions: number
   readonly repos: readonly GitRepoDiffSummary[]
 }
 
@@ -456,6 +471,21 @@ export async function mergeRequirementGit(
   const data = await response.json().catch(() => ({})) as { result?: GitMergeResult; error?: string }
   if (data.result !== undefined) return data.result
   throw new Error(data.error ?? `Merge request failed (${response.status})`)
+}
+
+export async function commitRequirementMainGit(
+  requirementId: string,
+  input?: { repoIds?: string[]; commitMessage?: string },
+): Promise<GitMergeResult> {
+  const response = await fetch(`/api/xwork/requirements/${encodeURIComponent(requirementId)}/git/commit-main`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input ?? {}),
+  })
+  const data = await response.json().catch(() => ({})) as { result?: GitMergeResult; error?: string }
+  if (data.result !== undefined) return data.result
+  throw new Error(data.error ?? `Commit main request failed (${response.status})`)
 }
 
 export async function discardRequirementGit(requirementId: string): Promise<RequirementRecord> {

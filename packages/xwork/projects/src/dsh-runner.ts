@@ -287,7 +287,7 @@ export class DshRequirementRunner {
     if (trimmed === '') throw new Error('Prompt cannot be empty')
     const current = this.agents.get(requirement.id)
     if (current?.runningTurnId !== undefined) {
-      throw new Error('该需求正在执行中，请等待完成或先点击停止')
+      throw new Error('该开发正在执行中，请等待完成或先点击停止')
     }
 
     const { requirement: runningReq, turn } = await this.store.appendTurn(project.id, requirement.id, trimmed)
@@ -303,7 +303,7 @@ export class DshRequirementRunner {
   ): Promise<RequirementRecord> {
     const current = this.agents.get(requirement.id)
     if (current?.runningTurnId !== undefined) {
-      throw new Error('该需求正在执行中，请等待完成或先点击停止')
+      throw new Error('该开发正在执行中，请等待完成或先点击停止')
     }
 
     const { requirement: runningReq, turn, prompt } = await this.store.consumePendingMessagesAndAppendTurn(

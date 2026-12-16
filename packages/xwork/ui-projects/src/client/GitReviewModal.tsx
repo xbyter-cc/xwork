@@ -258,7 +258,7 @@ export function GitReviewModal({ requirement, onClose, onRequirementUpdated }: G
           {loading ? (
             <div className={css.emptyState} style={{ gridColumn: '1 / -1' }}>正在读取 Git 变更...</div>
           ) : diff === null || diff.repos.length === 0 ? (
-            <div className={css.emptyState} style={{ gridColumn: '1 / -1' }}>当前需求未关联 Git 仓库</div>
+            <div className={css.emptyState} style={{ gridColumn: '1 / -1' }}>当前开发未关联 Git 仓库</div>
           ) : (
             <>
               <aside className={css.gitSidebar}>
@@ -367,7 +367,7 @@ export function GitReviewModal({ requirement, onClose, onRequirementUpdated }: G
           <input
             className={css.input}
             style={{ flex: 1 }}
-            placeholder="提交说明（默认使用需求标题）"
+            placeholder="提交说明（默认使用开发标题）"
             value={commitMessage}
             disabled={merging || changeableRepos.length === 0}
             onChange={(e) => { setCommitMessage(e.target.value) }}

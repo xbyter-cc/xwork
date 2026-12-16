@@ -179,6 +179,15 @@ const PROJECT_MODULE_ICONS: Record<ProjectModule, () => ReactElement> = {
   quality: QualityModuleIcon,
 }
 
+function ProjectHeaderTitle({ name, path }: { name: string; path: string }) {
+  return (
+    <div className={css.titleRow}>
+      <h1 className={css.title}>{name}</h1>
+      <span className={`${css.titleDesc} ${css.titlePath}`} title={path}>{path}</span>
+    </div>
+  )
+}
+
 function ProjectModuleHub({
   project,
   onBack,
@@ -199,10 +208,7 @@ function ProjectModuleHub({
               <BackArrowIcon />
             </button>
           </span>
-          <div style={{ minWidth: 0 }}>
-            <h1 className={css.title}>{project.name}</h1>
-            <p className={css.subtitle}>{project.workspaceDir}</p>
-          </div>
+          <ProjectHeaderTitle name={project.name} path={project.workspaceDir} />
         </div>
         <button type="button" className={css.secondaryBtn} onClick={() => { onEditProject(project) }}>
           项目配置
@@ -263,10 +269,7 @@ function ProjectModulePlaceholder({
               <BackArrowIcon />
             </button>
           </span>
-          <div style={{ minWidth: 0 }}>
-            <h1 className={css.title}>{project.name}</h1>
-            <p className={css.subtitle}>{project.workspaceDir}</p>
-          </div>
+          <ProjectHeaderTitle name={project.name} path={project.workspaceDir} />
         </div>
       </header>
 
@@ -1261,9 +1264,11 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
         <>
           <header className={css.header}>
             <div className={css.headerLeft}>
-              <div>
+              <div className={css.titleRow}>
                 <h1 className={css.title}>项目</h1>
-                <p className={css.subtitle}>配置本地项目工作区与默认 AI 工具（Antigravity / Codex / Claude / DSH）</p>
+                <span className={css.titleDesc} title="配置本地项目工作区与默认 AI 工具（Antigravity / Codex / Claude / DSH）">
+                  配置本地项目工作区与默认 AI 工具（Antigravity / Codex / Claude / DSH）
+                </span>
               </div>
             </div>
             <button type="button" className={css.primaryBtn} onClick={openCreateProjectModal}>
@@ -1297,7 +1302,10 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                       onKeyDown={(e) => { if (e.key === 'Enter') handleSelectProject(project.id) }}
                     >
                       <div className={css.cardTop}>
-                        <h2 className={css.cardTitle}>{project.name}</h2>
+                        <div className={css.cardHeading}>
+                          <h2 className={css.cardTitle}>{project.name}</h2>
+                          <span className={css.cardPathInline} title={project.workspaceDir}>{project.workspaceDir}</span>
+                        </div>
                         <div style={{ display: 'flex', gap: 6 }} onClick={(e) => { e.stopPropagation() }}>
                           <button type="button" className={css.secondaryBtn} onClick={() => { openEditProjectModal(project) }}>
                             编辑
@@ -1308,7 +1316,6 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                         </div>
                       </div>
                       {project.description !== undefined && <div className={css.subtitle}>{project.description}</div>}
-                      <div className={css.cardPath}>{project.workspaceDir}</div>
                       <div className={css.cardMeta}>
                         <span className={css.badge}>
                           <span className={`${css.statusDot} ${defaultToolMeta?.installed ? css.statusCompleted : css.statusAborted}`} />
@@ -1346,17 +1353,11 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
                   <BackArrowIcon />
                 </button>
               </span>
-              <div style={{ minWidth: 0 }}>
-                <h1 className={css.title}>{selectedProject.name}</h1>
-                <p className={css.subtitle}>{selectedProject.workspaceDir}</p>
-              </div>
+              <ProjectHeaderTitle name={selectedProject.name} path={selectedProject.workspaceDir} />
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className={css.secondaryBtn} onClick={() => { openEditProjectModal(selectedProject) }}>
                 项目配置
-              </button>
-              <button type="button" className={css.primaryBtn} onClick={openNewRequirementForm}>
-                + 新建开发
               </button>
             </div>
           </header>
@@ -1367,13 +1368,22 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
             {!reqListCollapsed && (
               <aside className={css.reqListPane}>
                 <div className={css.reqListHeader}>
-                  <strong style={{ fontSize: 13 }}>开发列表 ({requirements.length})</strong>
-                  <ReqListToggleButton collapsed={false} onToggle={() => { setReqListCollapsed(true) }} />
+                  <strong className={css.reqListTitle}>开发列表 ({requirements.length})</strong>
+                  <div className={css.reqListHeaderActions}>
+                    <button
+                      type="button"
+                      className={`${css.primaryBtn} ${css.reqListNewBtn}`}
+                      onClick={openNewRequirementForm}
+                    >
+                      + 新建开发
+                    </button>
+                    <ReqListToggleButton collapsed={false} onToggle={() => { setReqListCollapsed(true) }} />
+                  </div>
                 </div>
                 <div className={css.reqList}>
                   {requirements.length === 0 ? (
                     <div className={css.emptyState} style={{ padding: '24px 12px', fontSize: 12 }}>
-                      点击右上角「新建开发」开始工作
+                      点击「新建开发」开始工作
                     </div>
                   ) : requirements.map(req => (
                     <button

@@ -188,9 +188,9 @@ export function SettingsPanel({ openNativeDshSettings }: SettingsPanelProps) {
     <div className={css.page}>
       <header className={css.header}>
         <div className={css.headerLeft}>
-          <div>
+          <div className={css.titleRow}>
             <h1 className={css.title}>设置</h1>
-            <p className={css.subtitle}>管理本机可用 AI 工具与工作台偏好</p>
+            <span className={css.titleDesc}>管理本机可用 AI 工具与工作台偏好</span>
           </div>
         </div>
       </header>

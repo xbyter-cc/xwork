@@ -232,6 +232,190 @@
 .statusAborted { background: #f59e0b; }
 .statusIdle { background: #9ca3af; }
 
+/* Project management hub */
+.hubWrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 32px 24px 56px;
+  box-sizing: border-box;
+}
+
+.hubIntro {
+  width: 100%;
+  max-width: 860px;
+  margin: auto auto 0;
+  text-align: center;
+}
+
+.hubHeading {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--dsw-alias-label-primary, #111827);
+}
+
+.hubSubheading {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+
+.hubGrid {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 18px;
+}
+
+.hubCard {
+  --hub-accent: var(--dsw-alias-state-business-primary, #3b82f6);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  min-height: 132px;
+  padding: 22px 24px;
+  border: 1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.2));
+  border-radius: 16px;
+  background: var(--dsw-alias-card-fill, rgba(127, 127, 127, 0.04));
+  color: var(--dsw-alias-label-primary, #111827);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.hubCard[data-section='requirements'],
+.sectionPlaceholder[data-section='requirements'] {
+  --hub-accent: var(--dsw-alias-state-business-primary, #3b82f6);
+}
+
+.hubCard[data-section='development'],
+.sectionPlaceholder[data-section='development'] {
+  --hub-accent: #8b5cf6;
+}
+
+.hubCard[data-section='testing'],
+.sectionPlaceholder[data-section='testing'] {
+  --hub-accent: var(--dsw-alias-state-warn-primary, #f59e0b);
+}
+
+.hubCard[data-section='quality'],
+.sectionPlaceholder[data-section='quality'] {
+  --hub-accent: var(--dsw-alias-state-success-primary, #10b981);
+}
+
+.hubCard:hover {
+  border-color: color-mix(in srgb, var(--hub-accent) 55%, transparent);
+  background: var(--dsw-alias-card-fill-hover, rgba(127, 127, 127, 0.08));
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--hub-accent) 14%, transparent);
+}
+
+.hubCard:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--hub-accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.hubCard:active {
+  transform: translateY(0);
+}
+
+.hubIcon {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--hub-accent);
+  background: color-mix(in srgb, var(--hub-accent) 12%, transparent);
+}
+
+.hubCardBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hubCardTitle {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--dsw-alias-label-primary, #111827);
+}
+
+.hubCardDesc {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+
+.hubArrow {
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  transition: color 160ms ease, transform 160ms ease;
+}
+
+.hubCard:hover .hubArrow {
+  color: var(--hub-accent);
+  transform: translateX(2px);
+}
+
+/* Placeholder for modules that are not implemented yet */
+.sectionPlaceholder {
+  --hub-accent: var(--dsw-alias-state-business-primary, #3b82f6);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.sectionPlaceholderIcon {
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--hub-accent);
+  background: color-mix(in srgb, var(--hub-accent) 12%, transparent);
+}
+
+.sectionPlaceholderIcon svg {
+  width: 30px;
+  height: 30px;
+}
+
+.sectionPlaceholderTitle {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, #111827);
+}
+
+.sectionPlaceholderDesc {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+
 /* Workspace split layout */
 .workspace {
   flex: 1;

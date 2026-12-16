@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type ReactElement } from 'react'
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   abortRequirement,
@@ -95,6 +95,192 @@ function ReqListToggleButton({ collapsed, onToggle }: { collapsed: boolean; onTo
         </svg>
       </button>
     </span>
+  )
+}
+
+type ProjectSection = 'home' | 'requirements' | 'development' | 'testing' | 'quality'
+type ProjectModule = Exclude<ProjectSection, 'home'>
+
+interface ProjectModuleDescriptor {
+  readonly id: ProjectModule
+  readonly title: string
+  readonly description: string
+}
+
+const PROJECT_MODULES: readonly ProjectModuleDescriptor[] = [
+  { id: 'requirements', title: '需求管理', description: '收集、整理和跟踪项目需求' },
+  { id: 'development', title: '开发管理', description: '管理开发任务，查看进度与代码变更' },
+  { id: 'testing', title: '测试管理', description: '规划测试用例，跟踪测试执行' },
+  { id: 'quality', title: '质量管理', description: '检查代码质量，跟踪问题与改进' },
+]
+
+function isProjectSection(value: unknown): value is ProjectSection {
+  return value === 'home'
+    || value === 'requirements'
+    || value === 'development'
+    || value === 'testing'
+    || value === 'quality'
+}
+
+function BackArrowIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M19 12H5" />
+      <path d="m12 19-7-7 7-7" />
+    </svg>
+  )
+}
+
+function RequirementsModuleIcon() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="8" y="2" width="8" height="4" rx="1" />
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+      <path d="M8 11h8" />
+      <path d="M8 15h8" />
+      <path d="M8 19h5" />
+    </svg>
+  )
+}
+
+function DevelopmentModuleIcon() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="16 18 22 12 16 6" />
+      <polyline points="8 6 2 12 8 18" />
+      <line x1="14" y1="4" x2="10" y2="20" />
+    </svg>
+  )
+}
+
+function TestingModuleIcon() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 3h6" />
+      <path d="M10 3v6.343a2 2 0 0 1-.343 1.148L4.5 17.5a2 2 0 0 0 1.633 3.148h11.734a2 2 0 0 0 1.633-3.148l-5.157-7.009A2 2 0 0 1 14 9.343V3" />
+      <path d="M7.5 15h9" />
+    </svg>
+  )
+}
+
+function QualityModuleIcon() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  )
+}
+
+const PROJECT_MODULE_ICONS: Record<ProjectModule, () => ReactElement> = {
+  requirements: RequirementsModuleIcon,
+  development: DevelopmentModuleIcon,
+  testing: TestingModuleIcon,
+  quality: QualityModuleIcon,
+}
+
+function ProjectModuleHub({
+  project,
+  onBack,
+  onOpenModule,
+  onEditProject,
+}: {
+  project: ProjectRecord
+  onBack: () => void
+  onOpenModule: (module: ProjectModule) => void
+  onEditProject: (project: ProjectRecord) => void
+}) {
+  return (
+    <>
+      <header className={css.header}>
+        <div className={css.headerLeft}>
+          <span className={`${css.iconTooltipWrap} ${css.iconTooltipWrapLeft}`} data-tooltip="返回项目列表">
+            <button type="button" className={css.iconActionBtn} aria-label="返回项目列表" onClick={onBack}>
+              <BackArrowIcon />
+            </button>
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <h1 className={css.title}>{project.name}</h1>
+            <p className={css.subtitle}>{project.workspaceDir}</p>
+          </div>
+        </div>
+        <button type="button" className={css.secondaryBtn} onClick={() => { onEditProject(project) }}>
+          项目配置
+        </button>
+      </header>
+
+      <div className={css.hubWrap}>
+        <div className={css.hubIntro}>
+          <h2 className={css.hubHeading}>选择管理模块</h2>
+          <p className={css.hubSubheading}>进入对应模块开始工作</p>
+        </div>
+        <div className={css.hubGrid}>
+          {PROJECT_MODULES.map((module) => {
+            const Icon = PROJECT_MODULE_ICONS[module.id]
+            return (
+              <button
+                key={module.id}
+                type="button"
+                className={css.hubCard}
+                data-section={module.id}
+                onClick={() => { onOpenModule(module.id) }}
+              >
+                <span className={css.hubIcon}>
+                  <Icon />
+                </span>
+                <span className={css.hubCardBody}>
+                  <span className={css.hubCardTitle}>{module.title}</span>
+                  <span className={css.hubCardDesc}>{module.description}</span>
+                </span>
+                <svg className={css.hubArrow} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </>
+  )
+}
+
+function ProjectModulePlaceholder({
+  project,
+  module,
+  onBack,
+}: {
+  project: ProjectRecord
+  module: ProjectModuleDescriptor
+  onBack: () => void
+}) {
+  const Icon = PROJECT_MODULE_ICONS[module.id]
+  return (
+    <>
+      <header className={css.header}>
+        <div className={css.headerLeft}>
+          <span className={`${css.iconTooltipWrap} ${css.iconTooltipWrapLeft}`} data-tooltip="返回管理模块">
+            <button type="button" className={css.iconActionBtn} aria-label="返回管理模块" onClick={onBack}>
+              <BackArrowIcon />
+            </button>
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <h1 className={css.title}>{project.name}</h1>
+            <p className={css.subtitle}>{project.workspaceDir}</p>
+          </div>
+        </div>
+      </header>
+
+      <div className={css.sectionPlaceholder} data-section={module.id}>
+        <span className={css.sectionPlaceholderIcon}>
+          <Icon />
+        </span>
+        <h2 className={css.sectionPlaceholderTitle}>{module.title}</h2>
+        <p className={css.sectionPlaceholderDesc}>「{module.title}」模块正在建设中，敬请期待。</p>
+        <button type="button" className={css.secondaryBtn} onClick={onBack}>
+          返回管理模块
+        </button>
+      </div>
+    </>
   )
 }
 
@@ -408,6 +594,7 @@ interface PersistedProjectsNavState {
   selectedProjectId: string | null
   selectedReqId: string | null
   creatingReq: boolean
+  projectSection: ProjectSection
 }
 
 interface PersistedProjectsViewState extends PersistedProjectsNavState {
@@ -422,7 +609,7 @@ function loadPersistedNavState(): PersistedProjectsNavState {
   try {
     const raw = globalThis.sessionStorage.getItem(NAV_STATE_STORAGE_KEY)
     if (raw === null) {
-      return { selectedProjectId: null, selectedReqId: null, creatingReq: false }
+      return { selectedProjectId: null, selectedReqId: null, creatingReq: false, projectSection: 'home' }
     }
     const parsed = JSON.parse(raw) as Partial<PersistedProjectsNavState>
     const selectedProjectId = typeof parsed.selectedProjectId === 'string' && parsed.selectedProjectId !== ''
@@ -432,9 +619,12 @@ function loadPersistedNavState(): PersistedProjectsNavState {
       ? parsed.selectedReqId
       : null
     const creatingReq = selectedProjectId !== null && parsed.creatingReq === true
-    return { selectedProjectId, selectedReqId, creatingReq }
+    const projectSection = selectedProjectId !== null && isProjectSection(parsed.projectSection)
+      ? parsed.projectSection
+      : 'home'
+    return { selectedProjectId, selectedReqId, creatingReq, projectSection }
   } catch {
-    return { selectedProjectId: null, selectedReqId: null, creatingReq: false }
+    return { selectedProjectId: null, selectedReqId: null, creatingReq: false, projectSection: 'home' }
   }
 }
 
@@ -467,6 +657,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
   ))
   const [selectedReqId, setSelectedReqId] = useState<string | null>(() => persistedViewState.selectedReqId)
   const [creatingReq, setCreatingReq] = useState<boolean>(() => persistedViewState.creatingReq)
+  const [projectSection, setProjectSection] = useState<ProjectSection>(() => persistedViewState.projectSection)
   const [reqListCollapsed, setReqListCollapsed] = useState(false)
   const [gitReviewOpen, setGitReviewOpen] = useState(false)
   const [loading, setLoading] = useState<boolean>(() => !persistedViewState.initialized)
@@ -545,8 +736,9 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     persistedViewState.selectedProjectId = selectedProjectId
     persistedViewState.selectedReqId = selectedReqId
     persistedViewState.creatingReq = creatingReq
-    savePersistedNavState({ selectedProjectId, selectedReqId, creatingReq })
-  }, [selectedProjectId, selectedReqId, creatingReq])
+    persistedViewState.projectSection = projectSection
+    savePersistedNavState({ selectedProjectId, selectedReqId, creatingReq, projectSection })
+  }, [selectedProjectId, selectedReqId, creatingReq, projectSection])
 
   useEffect(() => {
     persistedViewState.tools = tools
@@ -634,6 +826,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
       setRequirements([])
       setSelectedReqId(null)
       setCreatingReq(false)
+      setProjectSection('home')
       return
     }
     let cancelled = false
@@ -661,6 +854,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
 
   // Poll live requirement state/output reliably over HTTP (works on both Electron dsh-app:// and Web)
   useEffect(() => {
+    if (projectSection !== 'development') return
     if (selectedReqId === null) return
     if (selectedRequirement === null) return
 
@@ -706,7 +900,7 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
       disposed = true
       unsubscribe()
     }
-  }, [selectedReqId, selectedRequirement?.tool, selectedRequirement?.status])
+  }, [projectSection, selectedReqId, selectedRequirement?.tool, selectedRequirement?.status])
 
   const firstModelForTool = useCallback(
     (toolId: AiToolId, list?: readonly AiToolDescriptor[]): string => {
@@ -1053,8 +1247,13 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
       setSelectedReqId(null)
       setCreatingReq(false)
     }
+    setProjectSection('home')
     setSelectedProjectId(projectId)
   }, [])
+
+  const pendingModule = projectSection === 'home' || projectSection === 'development'
+    ? null
+    : PROJECT_MODULES.find(item => item.id === projectSection) ?? null
 
   return (
     <div className={css.page}>
@@ -1126,21 +1325,25 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
             )}
           </div>
         </>
-      ) : (
+      ) : projectSection === 'home' ? (
+        <ProjectModuleHub
+          project={selectedProject}
+          onBack={() => { setSelectedProjectId(null) }}
+          onOpenModule={(module) => { setProjectSection(module) }}
+          onEditProject={openEditProjectModal}
+        />
+      ) : projectSection === 'development' ? (
         <>
           <header className={css.header}>
             <div className={css.headerLeft}>
-              <span className={`${css.iconTooltipWrap} ${css.iconTooltipWrapLeft}`} data-tooltip="返回项目列表">
+              <span className={`${css.iconTooltipWrap} ${css.iconTooltipWrapLeft}`} data-tooltip="返回管理模块">
                 <button
                   type="button"
                   className={css.iconActionBtn}
-                  aria-label="返回项目列表"
-                  onClick={() => { setSelectedProjectId(null) }}
+                  aria-label="返回管理模块"
+                  onClick={() => { setProjectSection('home') }}
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M19 12H5" />
-                    <path d="m12 19-7-7 7-7" />
-                  </svg>
+                  <BackArrowIcon />
                 </button>
               </span>
               <div style={{ minWidth: 0 }}>
@@ -1581,7 +1784,13 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
             </section>
           </div>
         </>
-      )}
+      ) : pendingModule !== null ? (
+        <ProjectModulePlaceholder
+          project={selectedProject}
+          module={pendingModule}
+          onBack={() => { setProjectSection('home') }}
+        />
+      ) : null}
 
       {gitReviewOpen && selectedRequirement !== null && (
         <GitReviewModal

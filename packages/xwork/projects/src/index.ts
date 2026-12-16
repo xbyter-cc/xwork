@@ -365,6 +365,23 @@ export function apply(ctx: Context): void {
             return
           }
 
+          // POST /api/xwork/requirements/:requirementId/git/commit-main
+          if (segments.length === 4 && segments[0] === 'requirements' && segments[2] === 'git' && segments[3] === 'commit-main' && method === 'POST') {
+            const requirementId = segments[1] ?? ''
+            const found = await store.findRequirement(requirementId)
+            if (found === undefined) {
+              sendJson(res, 404, { error: 'Requirement not found' })
+              return
+            }
+            const body = await readJsonBody<{ repoIds?: string[]; commitMessage?: string }>(req)
+            const result = await gitManager.commitMainRepos(found.project, found.requirement, {
+              ...(Array.isArray(body.repoIds) ? { repoIds: body.repoIds } : {}),
+              ...(typeof body.commitMessage === 'string' ? { commitMessage: body.commitMessage } : {}),
+            })
+            sendJson(res, result.ok ? 200 : 409, { result })
+            return
+          }
+
           // POST /api/xwork/requirements/:requirementId/git/discard
           if (segments.length === 4 && segments[0] === 'requirements' && segments[2] === 'git' && segments[3] === 'discard' && method === 'POST') {
             const requirementId = segments[1] ?? ''

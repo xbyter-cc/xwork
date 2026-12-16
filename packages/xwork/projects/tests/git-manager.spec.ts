@@ -320,6 +320,80 @@ describe('XworkGitManager', () => {
     expect(await exists(gitInfo.rootWorktreeDir!)).toBe(false)
   })
 
+  it('inspects main repo diffs and commits main repo branch before merging worktree', async () => {
+    const { root, store, manager } = await makeSandbox()
+    const repoDir = join(root, 'main-commit-repo')
+    await initRepo(repoDir, { 'README.md': 'hello\n', 'src/app.ts': 'export const a = 1\n' })
+
+    const project = await store.createProject({
+      name: 'MainCommitRepo',
+      workspaceDir: repoDir,
+      defaultTool: 'antigravity',
+    })
+
+    const reqId = 'eeeeeeee-1111-2222-3333-000000000001'
+    const gitInfo = await manager.createRequirementWorktree(project, reqId)
+    const req = await store.createRequirement(project.id, {
+      id: reqId,
+      title: 'Worktree feature',
+      tool: 'antigravity',
+      git: gitInfo,
+    })
+
+    // Edit in worktree AND edit another file in main directory
+    await writeFile(join(gitInfo.effectiveCwd, 'src/app.ts'), 'export const a = 2\n', 'utf8')
+    await writeFile(join(repoDir, 'README.md'), 'hello main\n', 'utf8')
+    await writeFile(join(repoDir, 'notes.txt'), 'local note\n', 'utf8')
+
+    const diffBefore = await manager.getRequirementDiff(req)
+    expect(diffBefore.totalReposWithChanges).toBe(1)
+    expect(diffBefore.totalFiles).toBe(1)
+    expect(diffBefore.mainTotalReposWithChanges).toBe(1)
+    expect(diffBefore.mainTotalFiles).toBe(2)
+    expect(diffBefore.repos[0]?.mainRepo.branchName).toBe('main')
+    expect(diffBefore.repos[0]?.mainRepo.dirty).toBe(true)
+    expect(diffBefore.repos[0]?.mainRepo.headSha).toBeTruthy()
+    expect(diffBefore.repos[0]?.mainRepo.files.map(f => `${f.status}:${f.path}`).sort()).toEqual([
+      'modified:README.md',
+      'untracked:notes.txt',
+    ])
+
+    // Commit main directory branch directly via commitMainRepos
+    const mainCommit = await manager.commitMainRepos(project, req, { commitMessage: 'chore: save main changes' })
+    expect(mainCommit.ok).toBe(true)
+    expect(mainCommit.outcomes[0]?.ok).toBe(true)
+    expect(mainCommit.outcomes[0]?.mergedCommitSha).toBeTruthy()
+    expect(await git(repoDir, ['status', '--porcelain'])).toBe('')
+    expect(await git(repoDir, ['log', '-1', '--pretty=%s'])).toBe('chore: save main changes')
+
+    // After main commit, mainRepo is clean and worktree can be merged cleanly
+    const diffAfterMain = await manager.getRequirementDiff(req)
+    expect(diffAfterMain.mainTotalReposWithChanges).toBe(0)
+    expect(diffAfterMain.mainTotalFiles).toBe(0)
+    expect(diffAfterMain.repos[0]?.mainRepo.dirty).toBe(false)
+    expect(diffAfterMain.repos[0]?.mainRepoDirty).toBe(false)
+
+    const merged = await manager.mergeRequirement(project, req, { commitMessage: 'feat: worktree change' })
+    expect(merged.ok).toBe(true)
+    expect(merged.requirement?.git?.status).toBe('merged')
+    expect(await readFile(join(repoDir, 'src/app.ts'), 'utf8')).toBe('export const a = 2\n')
+    expect(await readFile(join(repoDir, 'notes.txt'), 'utf8')).toBe('local note\n')
+
+    // Even after worktree is merged, main repo changes are still inspected and committable
+    await writeFile(join(repoDir, 'after-merge.txt'), 'post merge edit\n', 'utf8')
+    const diffAfterMerge = await manager.getRequirementDiff(merged.requirement!)
+    expect(diffAfterMerge.mainTotalReposWithChanges).toBe(1)
+    expect(diffAfterMerge.mainTotalFiles).toBe(1)
+    expect(diffAfterMerge.repos[0]?.mainRepo.dirty).toBe(true)
+    expect(diffAfterMerge.repos[0]?.mainRepo.files[0]?.path).toBe('after-merge.txt')
+
+    const postMergeCommit = await manager.commitMainRepos(project, merged.requirement!, {
+      commitMessage: 'chore: post merge commit',
+    })
+    expect(postMergeCommit.ok).toBe(true)
+    expect(await git(repoDir, ['status', '--porcelain'])).toBe('')
+  })
+
   it('gracefully degrades for non-git directories', async () => {
     const { root, store, manager } = await makeSandbox()
     const plainDir = join(root, 'plain-folder')

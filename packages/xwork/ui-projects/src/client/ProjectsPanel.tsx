@@ -30,8 +30,10 @@ import {
 } from './api.ts'
 import { GitReviewModal } from './GitReviewModal.tsx'
 import { MarkdownContent } from './MarkdownContent.tsx'
+import { QualityWorkspace } from './QualityWorkspace.tsx'
 import { DEMO_REQUIREMENT_VERSIONS } from './requirementsDemo.ts'
 import { RequirementsWorkspace } from './RequirementsWorkspace.tsx'
+import { TestingWorkspace } from './TestingWorkspace.tsx'
 import css from './Projects.module.css'
 
 export interface ProjectsPanelInjected {
@@ -326,53 +328,6 @@ function ProjectModuleHub({
             )
           })}
         </div>
-      </div>
-    </>
-  )
-}
-
-function ProjectModulePlaceholder({
-  project,
-  module,
-  onBack,
-  onOpenModule,
-  onEditProject,
-}: {
-  project: ProjectRecord
-  module: ProjectModuleDescriptor
-  onBack: () => void
-  onOpenModule: (module: ProjectModule) => void
-  onEditProject: (project: ProjectRecord) => void
-}) {
-  const Icon = PROJECT_MODULE_ICONS[module.id]
-  return (
-    <>
-      <header className={css.header}>
-        <div className={css.headerLeft}>
-          <span className={`${css.iconTooltipWrap} ${css.iconTooltipWrapLeft}`} data-tooltip="返回管理模块">
-            <button type="button" className={css.iconActionBtn} aria-label="返回管理模块" onClick={onBack}>
-              <BackArrowIcon />
-            </button>
-          </span>
-          <ProjectHeaderTitle name={project.name} path={project.workspaceDir} />
-        </div>
-        <ProjectHeaderActions
-          project={project}
-          activeSection={module.id}
-          onSelectModule={onOpenModule}
-          onEditProject={onEditProject}
-        />
-      </header>
-
-      <div className={css.sectionPlaceholder} data-section={module.id}>
-        <span className={css.sectionPlaceholderIcon}>
-          <Icon />
-        </span>
-        <h2 className={css.sectionPlaceholderTitle}>{module.title}</h2>
-        <p className={css.sectionPlaceholderDesc}>「{module.title}」模块正在建设中，敬请期待。</p>
-        <button type="button" className={css.secondaryBtn} onClick={onBack}>
-          返回管理模块
-        </button>
       </div>
     </>
   )
@@ -1499,10 +1454,6 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
     }
   }
 
-  const pendingModule = projectSection === 'home' || projectSection === 'requirements' || projectSection === 'development'
-    ? null
-    : PROJECT_MODULES.find(item => item.id === projectSection) ?? null
-
   return (
     <div className={css.page} data-inline-leading>
       {selectedProject === null ? (
@@ -2288,15 +2239,59 @@ export function ProjectsPanel({ pickDirectory, openDshSession }: ProjectsPanelPr
             </section>
           </div>
         </>
-      ) : pendingModule !== null ? (
-        <ProjectModulePlaceholder
-          project={selectedProject}
-          module={pendingModule}
-          onBack={onBackToModuleHub}
-          onOpenModule={setProjectSection}
-          onEditProject={openEditProjectModal}
-        />
-      ) : null}
+      ) : projectSection === 'testing' ? (
+        <>
+          <header className={css.header}>
+            <div className={css.headerLeft}>
+              <span className={`${css.iconTooltipWrap} ${css.iconTooltipWrapLeft}`} data-tooltip="返回管理模块">
+                <button
+                  type="button"
+                  className={css.iconActionBtn}
+                  aria-label="返回管理模块"
+                  onClick={onBackToModuleHub}
+                >
+                  <BackArrowIcon />
+                </button>
+              </span>
+              <ProjectHeaderTitle name={selectedProject.name} path={selectedProject.workspaceDir} />
+            </div>
+            <ProjectHeaderActions
+              project={selectedProject}
+              activeSection="testing"
+              onSelectModule={setProjectSection}
+              onEditProject={openEditProjectModal}
+            />
+          </header>
+
+          <TestingWorkspace />
+        </>
+      ) : (
+        <>
+          <header className={css.header}>
+            <div className={css.headerLeft}>
+              <span className={`${css.iconTooltipWrap} ${css.iconTooltipWrapLeft}`} data-tooltip="返回管理模块">
+                <button
+                  type="button"
+                  className={css.iconActionBtn}
+                  aria-label="返回管理模块"
+                  onClick={onBackToModuleHub}
+                >
+                  <BackArrowIcon />
+                </button>
+              </span>
+              <ProjectHeaderTitle name={selectedProject.name} path={selectedProject.workspaceDir} />
+            </div>
+            <ProjectHeaderActions
+              project={selectedProject}
+              activeSection="quality"
+              onSelectModule={setProjectSection}
+              onEditProject={openEditProjectModal}
+            />
+          </header>
+
+          <QualityWorkspace />
+        </>
+      )}
 
       {editingDevTask !== null && (
         <div className={css.modalBackdrop} onClick={() => { setEditingDevTask(null) }}>

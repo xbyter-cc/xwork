@@ -43,6 +43,25 @@ function record(value: unknown): value is Record<string, unknown> {
  * @param send - HTTP client for Host requests.
  * @returns metadata reads and write-only credential operations over standard RPC.
  */
+const CREDENTIAL_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*$/u
+
+function isValidCredentialRef(value: unknown): value is string {
+  return typeof value === 'string' && CREDENTIAL_REF_RE.test(value)
+}
+
+function formatRpcErrorDetail(envelope: unknown): string {
+  if (!record(envelope) || !record(envelope.result)) return ''
+  const err = envelope.result.error
+  if (typeof err === 'string' && err.trim() !== '') return `: ${err}`
+  if (record(err)) {
+    const code = typeof err.code === 'string' ? err.code : ''
+    const message = typeof err.message === 'string' ? err.message : ''
+    const detail = [code, message].filter(Boolean).join(' ')
+    if (detail !== '') return `: ${detail}`
+  }
+  return ''
+}
+
 export function connectDesktopWelcome(
   hostUrl: string,
   cookie: string,
@@ -64,7 +83,7 @@ export function connectDesktopWelcome(
     const envelope: unknown = await response.json()
     if (!record(envelope) || envelope.type !== 'server-response' || envelope.rpcId !== rpcId
       || !record(envelope.result) || envelope.result.ok !== true) {
-      throw new Error('desktop welcome: Web RPC failed')
+      throw new Error(`desktop welcome: Web RPC failed (${method}${formatRpcErrorDetail(envelope)})`)
     }
     return envelope.result.value
   }
@@ -110,9 +129,10 @@ export function connectDesktopWelcome(
         if (typeof key !== 'string') throw new Error('desktop welcome: invalid provider settings path')
         value = record(value) ? value[key] : undefined
       }
-      return record(value) && typeof value.apiKeyEnv === 'string' ? [value.apiKeyEnv] : []
+      return record(value) && isValidCredentialRef(value.apiKeyEnv) ? [value.apiKeyEnv] : []
     })
-    const unique = [...new Set([...(ref === undefined ? [] : [ref]), ...refs])]
+    const validRef = isValidCredentialRef(ref) ? ref : undefined
+    const unique = [...new Set([...(validRef === undefined ? [] : [validRef]), ...refs])]
     const states: Record<string, unknown> = {}
     // credentials.describe accepts at most 64 references per request.
     for (let offset = 0; offset < unique.length; offset += 64) {
@@ -120,11 +140,11 @@ export function connectDesktopWelcome(
       if (!record(batch)) throw new Error('desktop welcome: invalid credential metadata')
       Object.assign(states, batch)
     }
-    if (ref !== undefined && !record(states[ref])) throw new Error('desktop welcome: missing credential metadata')
+    if (validRef !== undefined && !record(states[validRef])) throw new Error('desktop welcome: missing credential metadata')
     return {
       loggedIn: (await account.state()).status === 'credential-stored',
       hasApiKey: Object.values(states).some(value => record(value) && value.configured === true),
-      writable: ref !== undefined && record(states[ref]) && states[ref].writable === true,
+      writable: validRef !== undefined && record(states[validRef]) && states[validRef].writable === true,
       localePreference: localePreference(namespaces),
       themePreference: themePreference(namespaces),
     }

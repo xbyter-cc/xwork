@@ -32,8 +32,18 @@ export interface AiChatComposerProps {
   readonly disabled?: boolean
   /** Shows a sending state and disables the send button. */
   readonly sending?: boolean
-  /** Hint text below the textarea. */
+  /** Hint text below the composer box. */
   readonly hint?: string
+  /** Optional model selector options shown in the bottom-left bar. */
+  readonly model?: string
+  readonly modelOptions?: readonly string[]
+  readonly onModelChange?: (model: string) => void
+  /** Optional effort selector shown in the bottom-left bar. */
+  readonly effort?: string
+  readonly effortOptions?: readonly { value: string; label: string }[]
+  readonly onEffortChange?: (effort: string) => void
+  /** Optional click handler for the left '+' attachment button. */
+  readonly onAddAttachment?: () => void
 }
 
 /** Props of {@link AiChatPanel}. */
@@ -130,27 +140,83 @@ export function AiChatPanel({
       </div>
 
       <div className={css.composer}>
-        <textarea
-          className={css.textarea}
-          value={composer.value}
-          onChange={(event) => { composer.onChange(event.target.value) }}
-          onKeyDown={handleKeyDown}
-          placeholder={composer.placeholder}
-          disabled={composer.disabled === true || composer.sending === true}
-          rows={3}
-          aria-label={composer.placeholder ?? '输入消息'}
-        />
-        <div className={css.composerFooter}>
-          <span className={css.hint}>{composer.hint ?? 'Enter 发送，Shift+Enter 换行'}</span>
-          <button
-            type="button"
-            className={css.sendBtn}
-            disabled={!canSend}
-            onClick={composer.onSend}
-          >
-            {composer.sending === true ? '发送中…' : '发送'}
-          </button>
+        <div className={css.composerBox}>
+          <textarea
+            className={css.textarea}
+            value={composer.value}
+            onChange={(event) => { composer.onChange(event.target.value) }}
+            onKeyDown={handleKeyDown}
+            placeholder={composer.placeholder}
+            disabled={composer.disabled === true || composer.sending === true}
+            rows={2}
+            aria-label={composer.placeholder ?? '输入消息'}
+          />
+          <div className={css.composerBottomBar}>
+            <div className={css.composerBottomLeft}>
+              <button
+                type="button"
+                className={css.composerIconBtn}
+                title="添加附件"
+                aria-label="添加附件"
+                disabled={composer.disabled === true || composer.sending === true}
+                onClick={composer.onAddAttachment}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
+
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, opacity: 0.72 }}>
+                <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" />
+              </svg>
+
+              {composer.modelOptions !== undefined && composer.modelOptions.length > 0 && (
+                <select
+                  aria-label="模型"
+                  className={css.inlineSelect}
+                  value={composer.model ?? composer.modelOptions[0] ?? ''}
+                  disabled={composer.disabled === true || composer.onModelChange === undefined}
+                  onChange={(event) => { composer.onModelChange?.(event.target.value) }}
+                >
+                  {composer.modelOptions.map(m => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              )}
+
+              {composer.effortOptions !== undefined && composer.effortOptions.length > 0 && (
+                <select
+                  aria-label="推理级别"
+                  className={`${css.inlineSelect} ${css.inlineSelectMuted}`}
+                  value={composer.effort ?? composer.effortOptions[0]?.value ?? ''}
+                  disabled={composer.disabled === true || composer.onEffortChange === undefined}
+                  onChange={(event) => { composer.onEffortChange?.(event.target.value) }}
+                >
+                  {composer.effortOptions.map(opt => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className={css.composerBottomRight}>
+              <button
+                type="button"
+                className={css.sendBtn}
+                title="发送 (Enter)"
+                aria-label="发送"
+                disabled={!canSend}
+                onClick={composer.onSend}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" />
+                  <path d="m13 6 6 6-6 6" />
+                </svg>
+              </button>
+            </div>
+          </div>
         </div>
+        {composer.hint !== undefined && <span className={css.hint}>{composer.hint}</span>}
       </div>
     </div>
   )

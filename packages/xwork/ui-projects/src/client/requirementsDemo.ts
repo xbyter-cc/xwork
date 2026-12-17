@@ -178,6 +178,174 @@ const AUTH_PROPOSED_REV3 = `${AUTH_REV2}
 - 默认跟随系统主题（prefers-color-scheme）
 - 用户手动选择的外观保存在本地，刷新后保持生效`
 
+export type DemoCardSectionKey = 'fragments' | 'dev-split' | 'test-cases'
+
+export interface DemoSectionItem {
+  readonly id: string
+  readonly title: string
+  readonly content: string
+  readonly time: string
+}
+
+export function buildDemoSectionItems(
+  docTitle: string,
+): Record<DemoCardSectionKey, readonly DemoSectionItem[]> {
+  return {
+    fragments: [
+      {
+        id: 'frag-1',
+        title: '移动端弱网扫码超时反馈',
+        content: `会议讨论纪要：围绕「${docTitle}」，用户在地铁/弱网场景下扫码后轮询可能超时，需要给出明确的重试提示与倒计时刷新按钮。`,
+        time: '12-16 14:20',
+      },
+      {
+        id: 'frag-2',
+        title: '运营后台权限变更审计留痕',
+        content: '安全团队补充建议：管理员修改角色权限时需记录操作人、变更前后对比与来源 IP，保留 180 天。',
+        time: '12-16 16:05',
+      },
+    ],
+    'dev-split': [
+      {
+        id: 'dev-1',
+        title: `后端接口：实现「${docTitle}」核心逻辑与校验`,
+        content: '包含数据模型定义、API 路由、参数校验、失败锁定计数器与单元测试。',
+        time: '12-16 15:10',
+      },
+      {
+        id: 'dev-2',
+        title: `前端页面：完成「${docTitle}」交互与状态同步`,
+        content: '实现表单校验、扫码轮询状态机、错误提示及暗色模式样式适配。',
+        time: '12-16 16:40',
+      },
+    ],
+    'test-cases': [
+      {
+        id: 'tc-1',
+        title: '账号密码连续输错 5 次锁定验证',
+        content: '前置条件：已注册测试账号。\n步骤：连续输入错误密码 5 次。\n预期：第 5 次返回锁定 15 分钟提示，锁定期间正确密码也拒绝登录。',
+        time: '12-16 17:00',
+      },
+      {
+        id: 'tc-2',
+        title: '扫码登录 60 秒超时刷新验证',
+        content: '前置条件：打开 Web 登录页并切换至扫码登录。\n步骤：静置 60 秒等待二维码过期，点击刷新。\n预期：展示过期遮罩，点击刷新后生成新 ticket 且旧二维码失效。',
+        time: '12-16 17:15',
+      },
+    ],
+  }
+}
+
+export interface DemoPrototypeFile {
+  readonly name: string
+  readonly html: string
+}
+
+export function buildDemoPrototypeFiles(docTitle: string): readonly DemoPrototypeFile[] {
+  const safeTitle = docTitle.replace(/[<>&"]/gu, '')
+  return [
+    {
+      name: 'index.html',
+      html: `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${safeTitle} - 交互原型</title>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f3f4f6; color: #111827; transition: background .2s, color .2s; }
+  body.dark { background: #0f172a; color: #f8fafc; }
+  .card { width: min(360px, 92vw); padding: 24px; border-radius: 14px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
+  body.dark .card { background: #1e293b; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 16px; }
+  .theme-btn { border: 1px solid rgba(127,127,127,.3); background: transparent; color: inherit; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+  .tab { flex: 1; padding: 7px; border-radius: 8px; border: 1px solid rgba(127,127,127,.25); background: transparent; color: inherit; cursor: pointer; font-size: 12.5px; }
+  .tab.active { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+  input { width: 100%; padding: 9px 10px; margin-bottom: 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,.3); background: transparent; color: inherit; }
+  .primary { width: 100%; padding: 9px; border: none; border-radius: 8px; background: #111827; color: #fff; font-weight: 600; cursor: pointer; }
+  body.dark .primary { background: #3b82f6; }
+  .qr { display: none; text-align: center; padding: 14px 0; }
+  .qr-box { width: 132px; height: 132px; margin: 0 auto 10px; border-radius: 10px; border: 2px dashed rgba(127,127,127,.45); display: flex; align-items: center; justify-content: center; font-size: 12px; opacity: .8; }
+  .hint { font-size: 12px; opacity: .7; margin-top: 8px; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <h1>${safeTitle}</h1>
+      <button class="theme-btn" id="themeBtn" type="button">暗色模式</button>
+    </div>
+    <div class="tabs">
+      <button class="tab active" id="tabPwd" type="button">账号密码</button>
+      <button class="tab" id="tabQr" type="button">扫码登录</button>
+    </div>
+    <div id="pwdPane">
+      <input placeholder="手机号 / 邮箱" />
+      <input type="password" placeholder="请输入密码" />
+      <button class="primary" id="loginBtn" type="button">立即登录</button>
+    </div>
+    <div class="qr" id="qrPane">
+      <div class="qr-box">二维码占位（60s）</div>
+      <div>请使用已登录移动端扫码确认</div>
+    </div>
+    <div class="hint" id="statusHint">可交互 HTML 原型演示</div>
+  </div>
+  <script>
+    const themeBtn = document.getElementById('themeBtn');
+    themeBtn.onclick = () => {
+      document.body.classList.toggle('dark');
+      themeBtn.textContent = document.body.classList.contains('dark') ? '浅色模式' : '暗色模式';
+    };
+    const tabPwd = document.getElementById('tabPwd');
+    const tabQr = document.getElementById('tabQr');
+    const pwdPane = document.getElementById('pwdPane');
+    const qrPane = document.getElementById('qrPane');
+    tabPwd.onclick = () => {
+      tabPwd.classList.add('active'); tabQr.classList.remove('active');
+      pwdPane.style.display = 'block'; qrPane.style.display = 'none';
+    };
+    tabQr.onclick = () => {
+      tabQr.classList.add('active'); tabPwd.classList.remove('active');
+      pwdPane.style.display = 'none'; qrPane.style.display = 'block';
+    };
+    document.getElementById('loginBtn').onclick = () => {
+      document.getElementById('statusHint').textContent = '原型交互：已触发登录提交';
+    };
+  </script>
+</body>
+</html>`,
+    },
+    {
+      name: 'mobile-confirm.html',
+      html: `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>移动端扫码确认页</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f8fafc; font-family: -apple-system, sans-serif; color: #0f172a; }
+  .box { width: 300px; padding: 24px; border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.08); text-align: center; }
+  .btn { width: 100%; padding: 10px; border: none; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; margin-top: 14px; }
+  .cancel { width: 100%; padding: 9px; border: 1px solid #cbd5e1; border-radius: 8px; background: transparent; margin-top: 8px; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h2 style="margin:0 0 8px;font-size:16px">确认登录 Web 端</h2>
+    <p style="margin:0;font-size:12.5px;color:#64748b">设备：Chrome on macOS · IP 192.168.1.12</p>
+    <button class="btn" onclick="this.textContent='已确认授权 ✓'">确认登录</button>
+    <button class="cancel" onclick="alert('已取消登录')">取消</button>
+  </div>
+</body>
+</html>`,
+    },
+  ]
+}
+
 export const DEMO_REQUIREMENT_VERSIONS: readonly DemoRequirementVersion[] = [
   {
     id: 'v1.3',

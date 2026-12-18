@@ -26,6 +26,7 @@ const EFFORT_LABELS: Record<EffortLevel, string> = {
   medium: 'Medium (均衡)',
   high: 'High (深度)',
   xhigh: 'XHigh (极致)',
+  max: 'Max (最高)',
 }
 
 function effortLabel(level: EffortLevel): string {

@@ -3,7 +3,7 @@
  */
 
 export type AiToolId = 'antigravity' | 'codex' | 'claude' | 'dsh-agent'
-export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh'
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type RequirementStatus = 'idle' | 'running' | 'completed' | 'failed' | 'aborted'
 export type RequirementGitStatus = 'active' | 'partial' | 'merged' | 'cleaned' | 'none'
 

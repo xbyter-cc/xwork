@@ -65,6 +65,7 @@ const DEMO_CHAT_EFFORTS: readonly { value: string; label: string }[] = [
   { value: 'medium', label: 'Medium' },
   { value: 'high', label: 'High' },
   { value: 'xhigh', label: 'XHigh' },
+  { value: 'max', label: 'Max' },
 ]
 
 const CARD_SECTION_LABELS: Record<DemoCardSectionKey, string> = {

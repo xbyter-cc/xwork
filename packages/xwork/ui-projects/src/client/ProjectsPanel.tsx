@@ -69,6 +69,7 @@ const EFFORT_OPTIONS: readonly { value: EffortLevel; label: string }[] = [
   { value: 'medium', label: 'Medium (均衡)' },
   { value: 'high', label: 'High (深度)' },
   { value: 'xhigh', label: 'XHigh (极致)' },
+  { value: 'max', label: 'Max (最高)' },
 ]
 
 function statusDotClass(status: RequirementStatus): string {

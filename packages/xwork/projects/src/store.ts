@@ -24,7 +24,7 @@ import type {
 } from './types.ts'
 
 const VALID_TOOLS = new Set<AiToolId>(['antigravity', 'codex', 'claude', 'dsh-agent'])
-const VALID_EFFORTS = new Set<EffortLevel>(['low', 'medium', 'high', 'xhigh'])
+const VALID_EFFORTS = new Set<EffortLevel>(['low', 'medium', 'high', 'xhigh', 'max'])
 const VALID_KINDS = new Set<DevTaskKind>(['feature', 'fix', 'test'])
 
 function resolveXworkDataDir(rootDir?: string): string {

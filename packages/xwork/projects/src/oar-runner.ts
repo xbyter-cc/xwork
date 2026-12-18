@@ -134,7 +134,7 @@ const DSH_AGENT_DESCRIPTOR: AiToolDescriptor = {
   defaultModels: [],
   defaultEffort: DEFAULT_TOOL_EFFORT,
   effortSource: 'default',
-  efforts: ['low', 'medium', 'high'],
+  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
 }
 
 export function supportedEffortsForTool(toolId: string): readonly EffortLevel[] | undefined {
@@ -146,7 +146,7 @@ export function supportedEffortsForTool(toolId: string): readonly EffortLevel[] 
 export function resolveAgyCliModelFlag(model: string | undefined, effort: EffortLevel | undefined): string | undefined {
   const raw = model?.trim()
   if (raw === undefined || raw === '') return undefined
-  const level = effort ?? 'medium'
+  const level = effort === 'max' ? 'xhigh' : (effort ?? 'medium')
   const clampedNoXhigh = level === 'xhigh' ? 'high' : level
   switch (raw.toLowerCase()) {
     case 'gemini 4 neon':

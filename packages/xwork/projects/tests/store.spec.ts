@@ -100,6 +100,7 @@ describe('XworkStore', () => {
     expect(await store.getToolEfforts()).toEqual({})
     expect(supportedEffortsForTool('antigravity')).toEqual(['low', 'medium', 'high', 'xhigh'])
     expect(supportedEffortsForTool('claude')).toEqual(['low', 'medium', 'high'])
+    expect(supportedEffortsForTool('dsh-agent')).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
 
     const initialTools = await runner.probeTools()
     const initialAgy = initialTools.find(item => item.id === 'antigravity')
